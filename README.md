@@ -1,5 +1,7 @@
 # ReadBook 现代版
 
+> 当前版本：**v1.0.9**
+
 > 把 1998–2003 年的 Windows 中文阅读器 **ReadBook 1.5** 反编译还原，再用纯前端重写成现代阅读器。
 > 零依赖网页版 + 一个 366 KB 的单文件 Windows 桌面版 + 一个 Linux deb 包（系统 WebKitGTK）。
 
@@ -81,7 +83,7 @@ Linux 版不依赖 Chrome/Chromium，直接用系统自带的 **WebKitGTK** 渲�
 **直接安装现成 deb：**
 
 ```bash
-sudo apt install ./dist/readbook-modern_1.0.4_all.deb
+sudo apt install ./dist/readbook-modern_1.0.9_all.deb
 # 若提示缺依赖：
 sudo apt install python3-gi gir1.2-webkit2-4.1     # Debian 12 / Ubuntu 22.04+
 sudo apt install python3-gi gir1.2-webkit2-4.0     # Debian 11 / Ubuntu 20.04
@@ -92,7 +94,7 @@ readbook-modern                                    # 或应用菜单里启动
 
 ```bash
 sh linux/build-deb.sh
-# 产物：dist/readbook-modern_1.0.4_all.deb
+# 产物：dist/readbook-modern_1.0.9_all.deb
 ```
 
 `linux/make_deb.py` 用 Python 标准库直接构造 deb 的 ar 归档（`debian-binary` +
@@ -100,7 +102,7 @@ sh linux/build-deb.sh
 `web/` 和 `native/app.ico` 读取。调试时可用 `dpkg-deb -x` 查看解包结果：
 
 ```bash
-dpkg-deb -x dist/readbook-modern_1.0.4_all.deb /tmp/rbcheck
+dpkg-deb -x dist/readbook-modern_1.0.9_all.deb /tmp/rbcheck
 find /tmp/rbcheck -type f | sort
 ```
 
@@ -158,7 +160,7 @@ linux/    Debian 包构建：make_deb.py（Python 标准库直接构造 ar 归�
 ```
 readbook-modern/
 ├── dist/ReadBookModern.exe         单文件 Windows 桌面版（366 KB，前端全内嵌）
-├── dist/readbook-modern_1.0.4_all.deb  Linux deb 包（系统 WebKitGTK）
+├── dist/readbook-modern_1.0.9_all.deb  Linux deb 包（系统 WebKitGTK）
 ├── web/                            网页版
 │   ├── index.html  css/app.css
 │   ├── js/core/                     encoding / theme / doc / search / store / chapters / resegment / typography / epub / shortcuts（UMD，可在 Node 里测）

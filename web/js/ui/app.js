@@ -28,6 +28,7 @@
   var LazyBook = window.RBLazyBook;
 
   var store = StoreApi.createStore();
+  var APP_VERSION = '1.0.9';
   var LAZY_CHAPTER_LIMIT = 600;   // 体积不大但章数超过这个值也强制按需加载
 
   var S = {
@@ -1924,7 +1925,8 @@
             ({ help: '原版帮助', accel: '原版加速键', menu: '原版菜单', adapted: '现代补充' }[i.origin] || '') + '</td></tr>';
         }).join('') + '</tbody></table>';
     };
-    var html = '<p>本程序是对 1998–2003 年中文阅读器 <strong>ReadBook 1.5</strong>（作者余民）的现代化重写：' +
+    var html = '<p class="hint">当前版本：<strong>ReadBook 现代版 v' + APP_VERSION + '</strong>。</p>' +
+      '<p>本程序是对 1998–2003 年中文阅读器 <strong>ReadBook 1.5</strong>（作者余民）的现代化重写：' +
       '界面、数据与快捷键均来自对原程序的逆向还原（详见项目 <code>docs/</code> 目录）。</p>' +
       '<p class="hint">最大区别：原版依赖 Win32 GDI 绘制与 DirectX 全屏；现代版用浏览器排版，' +
       '并补上了原版没有的：编码手动切换、书架缓存、阅读统计可视化、方案导入导出。</p>' +
@@ -1933,7 +1935,7 @@
     Object.keys(g).forEach(function (k) {
       html += '<h3>' + k + '</h3>' + table(g[k]);
     });
-    openModal('帮助与快捷键', html);
+    openModal('帮助与快捷键（v' + APP_VERSION + '）', html);
   }
 
   /** EPUB 封面预览（字节来自 Epub.read 的 meta.cover）。 */

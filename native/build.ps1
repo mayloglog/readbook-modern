@@ -138,8 +138,8 @@ $utf8 = New-Object System.Text.UTF8Encoding($false)
 $rcLines.Add(@"
 
 VS_VERSION_INFO VERSIONINFO
- FILEVERSION 1,0,0,0
- PRODUCTVERSION 1,0,0,0
+ FILEVERSION 1,0,9,0
+ PRODUCTVERSION 1,0,9,0
  FILEFLAGSMASK 0x3fL
  FILEFLAGS 0x0L
  FILEOS 0x40004L
@@ -151,11 +151,11 @@ BEGIN
         BLOCK "080404b0"
         BEGIN
             VALUE "FileDescription", "ReadBook 现代版（WebView2 套壳）"
-            VALUE "FileVersion", "1.0.0.0 ($digest)"
+            VALUE "FileVersion", "1.0.9.0 ($digest)"
             VALUE "InternalName", "ReadBookModern"
             VALUE "OriginalFilename", "ReadBookModern.exe"
             VALUE "ProductName", "ReadBook 现代版"
-            VALUE "ProductVersion", "1.0.0.0"
+            VALUE "ProductVersion", "1.0.9.0"
             VALUE "Comments", "Modernized rewrite of ReadBook 1.5; web assets embedded."
         END
     END

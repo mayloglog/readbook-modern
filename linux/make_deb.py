@@ -25,7 +25,7 @@ SRC = ROOT
 OUT = ROOT / "dist" / "readbook-modern_1.0.4_all.deb"
 STAGE = HERE / ".deb-stage"
 PKG = "readbook-modern"
-VERSION = "1.0.4"
+VERSION = "1.0.9"
 PORT = 8765
 
 # ---------------------------------------------------------------- 启动器
