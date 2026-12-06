@@ -7,11 +7,11 @@
  */
 (function (root, factory) {
   if (typeof module === 'object' && module.exports) {
-    module.exports = factory(require('./encoding.js'), require('./typography.js'), require('./resegment.js'), require('./chapters.js'));
+    module.exports = factory(require('./encoding.js'), require('./typography.js'), require('./resegment.js'), require('./chapters.js'), require('./zhconvert.js'));
   } else {
-    root.RBDoc = factory(root.RBEncoding, root.RBTypography, root.RBResegment, root.RBChapters);
+    root.RBDoc = factory(root.RBEncoding, root.RBTypography, root.RBResegment, root.RBChapters, root.RBZhConvert);
   }
-})(typeof self !== 'undefined' ? self : this, function (Enc, Typography, Resegment, Chapters) {
+})(typeof self !== 'undefined' ? self : this, function (Enc, Typography, Resegment, Chapters, ZhConvert) {
   'use strict';
 
   var SENTENCE_END = /[。！？…；：，、）》」』”’!?;:,.)\]}>~\-—]$/;
@@ -120,6 +120,8 @@
       encInfo = { encoding: dec.encoding, detected: dec.detected };
     }
     var normalized = normalize(text, input);
+    // 简繁转换只做单字映射，放在排版链最前面，后续目录/偏移都基于转换后的文本
+    if (input.zh && input.zh !== 'off' && ZhConvert) normalized = ZhConvert.convert(normalized, input.zh);
     var sourceText = normalized;          // 矫正前的文本，设置变更时用它重做
 
     // 1. 智能排版矫正：规则链从上到下依次执行（含智能分段，标题行受保护）

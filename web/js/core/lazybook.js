@@ -19,11 +19,11 @@
  */
 (function (root, factory) {
   if (typeof module === 'object' && module.exports) {
-    module.exports = factory(require('./encoding.js'), require('./doc.js'), require('./chapters.js'));
+    module.exports = factory(require('./encoding.js'), require('./doc.js'), require('./chapters.js'), require('./zhconvert.js'));
   } else {
-    root.RBLazyBook = factory(root.RBEncoding, root.RBDoc, root.RBChapters);
+    root.RBLazyBook = factory(root.RBEncoding, root.RBDoc, root.RBChapters, root.RBZhConvert);
   }
-})(typeof self !== 'undefined' ? self : this, function (Enc, Doc, Chapters) {
+})(typeof self !== 'undefined' ? self : this, function (Enc, Doc, Chapters, ZhConvert) {
   'use strict';
 
   var CHUNK_BYTES = 512 * 1024;       // legado TextFile.analyze() 的块大小
@@ -346,11 +346,13 @@
         titleDetect: td
       });
       var doc = Doc.create(cfg);
-      doc.lazy = { book: book, index: index, start: ch.start, end: ch.end, title: ch.title };
+      var zh = o.docOptions && o.docOptions.zh;
+      function convTitle(s) { return zh && zh !== 'off' && ZhConvert ? ZhConvert.convert(s, zh) : s; }
+      doc.lazy = { book: book, index: index, start: ch.start, end: ch.end, title: convTitle(ch.title) };
       // 全书导出时会逐章调用 load()：复制整本目录纯属浪费，light 模式跳过。
       if (!o.light) {
         doc.chapters = book.chapters.map(function (c) {
-          return { title: c.title, start: c.start, ratio: c.start / (book.size || 1), level: 1 };
+          return { title: convTitle(c.title), start: c.start, ratio: c.start / (book.size || 1), level: 1 };
         });
       }
       // 设置变更会 invalidate()：旧异步结果不能再回到缓存里

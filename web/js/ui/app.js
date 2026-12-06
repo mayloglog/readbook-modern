@@ -19,6 +19,7 @@
   var Chapters = window.RBChapters;
   var Epub = window.RBEpub;
   var Search = window.RBSearch;
+  var ZhConvert = window.RBZhConvert;
   var StoreApi = window.RBStore;
   var Keys = window.RBKeys;
   var Fonts = window.RBFonts;
@@ -37,6 +38,7 @@
     bookId: null,
     fileName: '',
     encoding: 'utf-8',
+    zhMode: 'off',             // 简繁转换方向：off / s2t / t2s
     edits: [],                 // 选中文字即时改字：{from,to,nth}，重排版时无损叠加
     ratio: 0,
     lazy: null,                // 大文件/EPUB 模式：{book, index, token}；只渲染当前章
@@ -55,7 +57,7 @@
 
   var $ = function (id) { return document.getElementById(id); };
   var el = {};
-  ['app', 'topbar', 'reader', 'paper', 'empty', 'selEncoding', 'selMode', 'selSize', 'selTheme',
+  ['app', 'topbar', 'reader', 'paper', 'empty', 'btnZh', 'selEncoding', 'selMode', 'selSize', 'selTheme',
     'btnOpen', 'btnSaveAs', 'btnPaste', 'btnShelf', 'btnShelfClose', 'btnToc', 'btnCover',
     'tocRail', 'tocRailTrigger', 'tocRailFilter', 'tocRailList',
     'btnAuto', 'btnMouse',
@@ -179,7 +181,8 @@
         sets: (S.settings.segmentRuleSets && S.settings.segmentRuleSets.length) ? S.settings.segmentRuleSets : Chapters.DEFAULT_RULESETS,
         activeSet: S.settings.segmentActiveSet || 'legado-default'
       },
-      edits: S.edits
+      edits: S.edits,
+      zh: S.zhMode
     };
     if (extra) Object.keys(extra).forEach(function (k) { o[k] = extra[k]; });
     return o;
@@ -449,8 +452,13 @@
       loadLazyChapter(S.lazy.index, ratio == null ? S.ratio : ratio);
       return;
     }
-    S.doc = Doc.create(docOptions({ text: S.doc.sourceText, encoding: S.doc.encoding }));
+    // 简繁切换必须从原始字节重做，不能拿已转换的 sourceText 再转一次
+    var input = S.doc.bytes
+      ? { bytes: S.doc.bytes, encoding: S.doc.encoding }
+      : { text: S.doc.sourceText, encoding: S.doc.encoding };
+    S.doc = Doc.create(docOptions(input));
     render(ratio == null ? S.ratio : ratio, true);
+    updateTocButton();
     updateStatus();
   }
 
@@ -490,6 +498,36 @@
     // 编码没变时从源文本重建，避免丢失 sourceText；编码切换请走 rebuildDoc。
     rebuildFromSource(S.ratio);
     updateTocButton();
+  }
+
+  function updateZhButton() {
+    if (!el.btnZh) return;
+    el.btnZh.hidden = !S.doc;
+    el.btnZh.textContent = S.zhMode === 's2t' ? '繁→简' : S.zhMode === 't2s' ? '简→繁' : '简繁转换';
+  }
+
+  /** 按正文头部判断方向，整本单字转换；再按一次自动反向。 */
+  function toggleZh() {
+    if (!S.doc || !ZhConvert) { toast('先打开一本书'); return; }
+    var dir = S.zhMode === 's2t' ? 't2s' : S.zhMode === 't2s' ? 's2t'
+      : (ZhConvert.detect(S.doc.text) || 's2t');
+    // 手动修正也要跟着转，否则重建后匹配不到原文
+    S.edits = S.edits.map(function (e) {
+      return Object.assign({}, e, {
+        from: ZhConvert.convert(e.from || '', dir),
+        to: ZhConvert.convert(e.to || '', dir)
+      });
+    });
+    S.zhMode = dir;
+    updateZhButton();
+    if (isLazy()) {
+      LazyBook.invalidate(S.lazy.book);
+      S.stream = null;
+      loadLazyChapter(S.lazy.index, S.ratio);
+    } else {
+      rebuildFromSource(S.ratio);
+    }
+    toast(dir === 's2t' ? '已按头部判断转为繁体（逐字）' : '已按头部判断转为简体（逐字）');
   }
 
   function rebuildDoc(bytes, encoding, opts) {
@@ -539,6 +577,7 @@
     var list = S.doc && S.doc.chapters ? S.doc.chapters : [];
     var show = !!S.settings.titleDetectEnabled && list.length > 0;
     el.btnToc.hidden = !show;
+    updateZhButton();
     el.tocRail.dataset.dirty = '1';       // 下次悬停时重建章节列表
     if (el.tocRail.classList.contains('open')) renderTocRail();
   }
@@ -1218,7 +1257,9 @@
       render(S.ratio, false);
       return;
     }
-    var re = Search.build(query, { wildcard: el.findWild.checked, caseSensitive: el.findCase.checked });
+    // 正文已按当前方向转换，查询词也要同步转换才能匹配到同一批字
+    var needle = (S.zhMode !== 'off' && ZhConvert) ? ZhConvert.convert(query, S.zhMode) : query;
+    var re = Search.build(needle, { wildcard: el.findWild.checked, caseSensitive: el.findCase.checked });
     if (!re) { toast('查找表达式无效'); return; }
     S.find.re = re;
     if (isLazy()) { runLazyFind(re, fromStart); return; }
@@ -2521,6 +2562,7 @@
     });
 
     el.btnToc.addEventListener('click', dialogToc);
+    el.btnZh.addEventListener('click', toggleZh);
     el.btnCover.addEventListener('click', dialogCover);
     el.btnShelf.addEventListener('click', function () { toggleShelf(); });
 

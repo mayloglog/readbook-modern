@@ -54,7 +54,18 @@
 上述移植部分及其衍生改动遵循 GPL-3.0；本仓库的 MIT 许可只覆盖其余自行编写的代码与文档。
 再分发或改变整体许可前，请自行评估 GPL-3.0 的义务。README 中亦有同样说明。
 
-## 6. 免责
+## 6. 简繁单字表
+
+`web/js/core/zhconvert.js` 内的逐字映射表提取自 **[opencc-js 1.4.2](https://github.com/nk2028/opencc-js)**
+（`dist/esm-lib/dict/STCharacters.js` 与 `TSCharacters.js`），其数据来自
+**[opencc-data](https://github.com/nk2028/opencc-data)**。
+
+- opencc-js 包装代码：MIT，版权 (c) 2020–2021 The nk2028 Project。
+- opencc-data 字典数据：Apache-2.0；许可全文见 `LICENSES/Apache-2.0.txt`。
+
+本项目只提取单字表并逐字转换，不包含词组替换逻辑。
+
+## 7. 免责
 
 本项目按"现状"提供，不提供任何担保。使用者需自行确认在其所在司法辖区内的合法性，
 并对使用后果负责。作者不对因使用本软件造成的任何损失承担责任。
