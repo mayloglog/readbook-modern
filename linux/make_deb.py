@@ -24,7 +24,7 @@ ROOT = HERE.parent
 SRC = ROOT
 STAGE = HERE / ".deb-stage"
 PKG = "readbook-modern"
-VERSION = "1.0.9"
+VERSION = "1.0.10"
 OUT = ROOT / "dist" / f"readbook-modern_{VERSION}_all.deb"
 PORT = 8765
 
@@ -41,12 +41,32 @@ localStorage 依赖固定 origin，因此用 127.0.0.1 上的本地静态服务�
 若端口被占用，可通过环境变量 READBOOK_PORT 指定其它端口。
 """
 import http.server
+import json
 import os
+import subprocess
 import sys
 import threading
 
 WEB_ROOT = "/opt/readbook-modern/web"
 PORT = int(os.environ.get("READBOOK_PORT", "8765"))
+
+
+def installed_fonts():
+    """用 fontconfig 列出系统真实已装字体名，注入页面后只显示这些字体。"""
+    names = set()
+    try:
+        out = subprocess.check_output(
+            ["fc-list", ":", "family"], text=True, timeout=5,
+            stderr=subprocess.DEVNULL
+        )
+        for line in out.splitlines():
+            for name in line.split(","):
+                name = name.strip()
+                if name:
+                    names.add(name)
+    except Exception:
+        pass
+    return sorted(names)
 
 
 def start_server():
@@ -104,6 +124,18 @@ def main():
         except (TypeError, GLib.Error):
             pass
 
+    def inject_fonts(*_args):
+        data = json.dumps(installed_fonts(), ensure_ascii=False)
+        script = (
+            "(function(){var a=%s;window.__RB_INSTALLED_FONTS__=a;"
+            "if(window.RBFonts&&window.RBFonts.setInstalled){RBFonts.setInstalled(a);}})();" % data
+        )
+        try:
+            webview.run_javascript(script, None, None, None)
+        except Exception:
+            pass
+
+    webview.connect("load-finished", inject_fonts)
     webview.load_uri("http://127.0.0.1:%d/index.html" % PORT)
 
     box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)

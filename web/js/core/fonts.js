@@ -1,9 +1,10 @@
 /**
- * fonts.js — 字体选择辅助（浏览器回退方案）
+ * fonts.js — 字体选择辅助
  *
- * 桌面版会调用 Win32 ChooseFontW 打开真正的 Windows 字体对话框；
- * 普通浏览器没有这个能力，这里提供常见 Windows 中文字体清单、筛选、
- * 实时预览与 pt/px 换算，让网页版也能“看得见地选字体”。
+ * 桌面 Windows 版会调用 Win32 ChooseFontW 打开真正的字体对话框；
+ * 这里负责网页版/设置面板里的字体列表、筛选、预览与 pt/px 换算。
+ * Linux 版（deb 的 WebKitGTK 启动器）会用 fc-list 注入系统已装字体；
+ * 普通浏览器在 Linux 下则用 canvas 字形探针过滤掉未安装的候选字体。
  */
 (function (root, factory) {
   if (typeof module === 'object' && module.exports) module.exports = factory();
@@ -25,12 +26,114 @@
     'Impact', 'Symbol', 'Wingdings'
   ];
 
+  // Linux 常见字体名，只在 Linux 路径参与候选；最终仍以系统实际安装为准。
+  var LINUX_EXTRA = [
+    'Noto Sans CJK SC', 'Noto Serif CJK SC', 'Noto Sans SC', 'Noto Serif SC',
+    'Source Han Sans SC', 'Source Han Serif SC', 'Source Han Sans CN',
+    'WenQuanYi Micro Hei', 'WenQuanYi Zen Hei', '文泉驿微米黑', '文泉驿正黑',
+    'AR PL UMing CN', 'AR PL UKai CN', 'Droid Sans Fallback', 'LXGW WenKai',
+    '霞鹜文楷', 'Sarasa Gothic SC', 'FandolHei', 'FandolSong', 'FandolKai', 'FandolFang',
+    'DejaVu Sans', 'DejaVu Serif', 'DejaVu Sans Mono',
+    'Liberation Sans', 'Liberation Serif', 'Liberation Mono',
+    'Ubuntu', 'Cantarell', 'monospace', 'serif', 'sans-serif'
+  ];
+
+  var GENERIC = new Set(['monospace', 'serif', 'sans-serif', 'system-ui', 'cursive', 'fantasy']);
+  var installedSet = null;      // 原生层注入的真实系统字体名
+  var probeCache = {};
+  var refCache = {};
+  var probeText = '中文测试 Abc 123 字体排版';
+  var MISSING = '__rb_font_absent_9f2c__';
+
+  function isLinux() {
+    if (typeof navigator === 'undefined') return false;
+    var ua = navigator.userAgent || '';
+    return /Linux/i.test(ua) && !/Android/i.test(ua);
+  }
+
   function candidates() { return CANDIDATES.slice(); }
+
+  /** 原生 Linux 启动器注入 fc-list 结果后，列表只显示这些真实字体。 */
+  function setInstalled(names) {
+    if (!Array.isArray(names) || !names.length) return;
+    var set = new Set();
+    names.forEach(function (n) {
+      n = String(n || '').trim();
+      if (n) set.add(n);
+    });
+    if (set.size) installedSet = set;
+  }
+
+  function installedNames() {
+    return installedSet ? Array.from(installedSet) : null;
+  }
+
+  function allCandidates() {
+    var out = CANDIDATES.slice();
+    if (isLinux() || installedSet) {
+      LINUX_EXTRA.concat(installedSet ? Array.from(installedSet) : []).forEach(function (f) {
+        if (out.indexOf(f) < 0) out.push(f);
+      });
+    }
+    return out;
+  }
+
+  function signature(stack) {
+    if (typeof document === 'undefined' || !document.createElement) return null;
+    try {
+      var cv = document.createElement('canvas');
+      cv.width = 320; cv.height = 48;
+      var ctx = cv.getContext('2d');
+      if (!ctx) return null;
+      ctx.clearRect(0, 0, cv.width, cv.height);
+      ctx.font = '24px ' + stack;
+      ctx.textBaseline = 'top';
+      ctx.fillStyle = '#000';
+      ctx.fillText(probeText, 2, 4);
+      return ctx.getImageData(0, 0, cv.width, cv.height).data;
+    } catch (e) { return null; }
+  }
+
+  function differs(a, b) {
+    if (!a || !b) return false;
+    for (var i = 3; i < a.length; i += 4) {
+      if (a[i] !== b[i]) return true;
+    }
+    return false;
+  }
+
+  /** canvas 字形探针：同一段文字用候选字体和“必定不存在的字体”渲染，像素不同即视为已安装。 */
+  function probeInstalled(name) {
+    name = String(name || '').trim();
+    if (!name || GENERIC.has(name)) return true;
+    if (probeCache[name] != null) return probeCache[name];
+    var ok = false;
+    try {
+      var bases = ['monospace', 'serif', 'sans-serif'];
+      for (var i = 0; i < bases.length; i++) {
+        if (!refCache[bases[i]]) refCache[bases[i]] = signature('"' + MISSING + '", ' + bases[i]);
+        var ref = refCache[bases[i]];
+        var got = signature('"' + name + '", "' + MISSING + '", ' + bases[i]);
+        if (differs(got, ref)) { ok = true; break; }
+      }
+    } catch (e) { ok = true; }
+    probeCache[name] = ok;
+    return ok;
+  }
+
+  /** 列表数据源：优先用原生注入的真实字体，其次 Linux 下用探针过滤。 */
+  function fontList() {
+    if (installedSet) return Array.from(installedSet).sort(function (a, b) { return a.localeCompare(b, 'zh-CN'); });
+    if (!isLinux()) return CANDIDATES.slice();
+    return allCandidates().filter(probeInstalled)
+      .sort(function (a, b) { return a.localeCompare(b, 'zh-CN'); });
+  }
 
   function filter(query) {
     var q = String(query || '').trim().toLowerCase();
-    if (!q) return CANDIDATES.slice();
-    return CANDIDATES.filter(function (f) { return f.toLowerCase().indexOf(q) >= 0; });
+    var list = fontList();
+    if (!q) return list;
+    return list.filter(function (f) { return f.toLowerCase().indexOf(q) >= 0; });
   }
 
   /** CSS font-family 值，安全转义引号与反斜杠。 */
@@ -48,11 +151,11 @@
     return Math.max(1, Math.min(2184, Math.round(p * 10) / 10));
   }
 
-  /**
-   * 尽力探测字体是否已安装。部分浏览器对系统字体总返回 true/false，
-   * 所以只用于排序，不作为“能否使用”的硬性判断。
-   */
   function isAvailable(name) {
+    name = String(name || '').trim();
+    if (GENERIC.has(name)) return true;
+    if (installedSet) return installedSet.has(name) || probeInstalled(name);
+    if (isLinux()) return probeInstalled(name);
     if (typeof document === 'undefined' || !document.fonts || !document.fonts.check) return true;
     try { return !!document.fonts.check('16px ' + cssFamily(name)); }
     catch (e) { return true; }
@@ -61,6 +164,11 @@
   return {
     CANDIDATES: CANDIDATES,
     candidates: candidates,
+    allCandidates: allCandidates,
+    setInstalled: setInstalled,
+    installedNames: installedNames,
+    probeInstalled: probeInstalled,
+    fontList: fontList,
     filter: filter,
     cssFamily: cssFamily,
     pxToPoint: pxToPoint,

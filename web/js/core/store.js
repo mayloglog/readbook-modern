@@ -19,6 +19,8 @@
     themeId: 'modern-paper',
     sizeIndex: 2,          // 0..4，对应原版 5 档字号
     lineHeight: 1.75,
+    lineSpacingPx: 0,      // 行间距增量 px，可为负
+    paragraphSpacingPx: 0, // 段间距增量 px，可为负
     letterSpacing: 0,      // 字间距 px
     marginX: 0,            // 左右边距（%）
     viewMode: 'scroll',    // scroll | page | double

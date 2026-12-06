@@ -225,6 +225,7 @@ body {
   font-family: var(--rb-font-family);
   font-size: var(--rb-font-size);
   line-height: var(--rb-line-height);
+  /* 段间距只加在换行符所在行，textContent 与字符偏移保持不变 */
   font-weight: var(--rb-bold);
   font-style: var(--rb-italic, normal);
   white-space: pre-wrap;
@@ -276,6 +277,7 @@ body {
 /* 滚动模式下相邻章节连续排版：边界不替换 DOM，阅读视线自然流过 */
 .rb-chapter-stream { display: block; }
 
+.paper .rb-para-break { line-height: var(--rb-para-line-height, inherit); }
 .paper .rb-chapter-title {
   display: block;
   text-align: center;

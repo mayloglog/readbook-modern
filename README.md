@@ -1,6 +1,6 @@
 # ReadBook 现代版
 
-> 当前版本：**v1.0.9**
+> 当前版本：**v1.0.10**
 
 > 把 1998–2003 年的 Windows 中文阅读器 **ReadBook 1.5** 反编译还原，再用纯前端重写成现代阅读器。
 > 零依赖网页版 + 一个 366 KB 的单文件 Windows 桌面版 + 一个 Linux deb 包（系统 WebKitGTK）。
@@ -83,7 +83,7 @@ Linux 版不依赖 Chrome/Chromium，直接用系统自带的 **WebKitGTK** 渲�
 **直接安装现成 deb：**
 
 ```bash
-sudo apt install ./dist/readbook-modern_1.0.9_all.deb
+sudo apt install ./dist/readbook-modern_1.0.10_all.deb
 # 若提示缺依赖：
 sudo apt install python3-gi gir1.2-webkit2-4.1     # Debian 12 / Ubuntu 22.04+
 sudo apt install python3-gi gir1.2-webkit2-4.0     # Debian 11 / Ubuntu 20.04
@@ -94,7 +94,7 @@ readbook-modern                                    # 或应用菜单里启动
 
 ```bash
 sh linux/build-deb.sh
-# 产物：dist/readbook-modern_1.0.9_all.deb
+# 产物：dist/readbook-modern_1.0.10_all.deb
 ```
 
 `linux/make_deb.py` 用 Python 标准库直接构造 deb 的 ar 归档（`debian-binary` +
@@ -102,13 +102,13 @@ sh linux/build-deb.sh
 `web/` 和 `native/app.ico` 读取。调试时可用 `dpkg-deb -x` 查看解包结果：
 
 ```bash
-dpkg-deb -x dist/readbook-modern_1.0.9_all.deb /tmp/rbcheck
+dpkg-deb -x dist/readbook-modern_1.0.10_all.deb /tmp/rbcheck
 find /tmp/rbcheck -type f | sort
 ```
 
 > 启动器用 `127.0.0.1:8765` 的本地静态服务加载前端，保证 `localStorage` 的 origin 稳定；
-> 端口被占用时可设 `READBOOK_PORT=9000`。Linux 下字体选择走网页版列表、另存为走浏览器下载
-> （Windows 原生对话框只在 Windows 桌面版可用）。
+> 端口被占用时可设 `READBOOK_PORT=9000`。Linux 下字体选择只列出系统已安装字体（由 `fc-list` 注入），
+> 另存为走浏览器下载（Windows 原生对话框只在 Windows 桌面版可用）。
 
 ## 特性
 
@@ -120,7 +120,8 @@ find /tmp/rbcheck -type f | sort
 | **外观方案** | 4 套现代方案 + **21 套原版出厂方案完整还原**；方案串与 `ReadBook.ini` 的 `Project<N>` 无损互转 |
 | **自动滚屏** | 速度 1–9，`←`/`→`、`+`/`-` 微调，`Esc` 停止；页模式下按整页定时翻 |
 | **鼠标控制滚屏** | 鼠标在窗口上方/下方自动滚动，越靠边缘越快；中间 36% 为死区。`Ctrl+Shift+M` 开关，兼容原版 `MouseCon` |
-| **字体选择** | 桌面版调用 Windows 原生字体对话框（字体/字形/字号，Word 风格）；浏览器版提供带实时预览的字体列表。`Ctrl+Alt+F` 打开 |
+| **字体选择** | Windows 桌面版调用原生字体对话框（字体/字形/字号，Word 风格）；Linux 只列出系统已装字体（`fc-list`），浏览器回退用字形探针过滤。`Ctrl+Alt+F` 打开 |
+| **行距 / 段距** | 设置中可调行高倍数、行间距 (px)、段间距 (px)，后两者支持负数；段距只作用于换行符所在行，不改变正文字符与阅读偏移 |
 | **位置与书架** | 自动记住每本书读到哪；书架缓存正文，换设备只需带 exe |
 | **检索** | `Ctrl+F` 查找，支持 `?`/`*` 通配与区分大小写，全篇高亮 + 结果计数 |
 | **书签** | `Ctrl+Q` 加书签（自动带上下文），`Ctrl+B` 列表跳转 |
@@ -160,7 +161,7 @@ linux/    Debian 包构建：make_deb.py（Python 标准库直接构造 ar 归�
 ```
 readbook-modern/
 ├── dist/ReadBookModern.exe         单文件 Windows 桌面版（366 KB，前端全内嵌）
-├── dist/readbook-modern_1.0.9_all.deb  Linux deb 包（系统 WebKitGTK）
+├── dist/readbook-modern_1.0.10_all.deb  Linux deb 包（系统 WebKitGTK）
 ├── web/                            网页版
 │   ├── index.html  css/app.css
 │   ├── js/core/                     encoding / theme / doc / search / store / chapters / resegment / typography / epub / shortcuts（UMD，可在 Node 里测）
@@ -199,7 +200,7 @@ readbook-modern/
 ## 已知限制
 
 - Windows 桌面版仅 Windows 10 1809+ / 11（依赖系统自带 WebView2 Runtime）；**未签名**，首次运行可能弹 SmartScreen。
-- Linux deb 包依赖 `python3-gi` + `gir1.2-webkit2-4.0/4.1`（系统自带 WebKitGTK），不依赖 Chrome；字体选择/另存为走网页版回退方案，没有 Windows 原生对话框。
+- Linux deb 包依赖 `python3-gi` + `gir1.2-webkit2-4.0/4.1`（系统自带 WebKitGTK），不依赖 Chrome；字体列表只显示系统已装字体，另存为走网页版回退方案，没有 Windows 原生对话框。
 - 无文件关联 / 右键菜单（需要安装器，与"轻量单文件"目标冲突）；Linux 版以 deb 形式安装。
 - `ReadTime.4RB`(UPX) 与 `SetupWizard.4rb`(Petite) 的资源未解包，对应面板按 ini 键重建。
 - 外观方案串尾部 9 个整数语义未确证，按不透明字段原样保留（保证无损回写）。

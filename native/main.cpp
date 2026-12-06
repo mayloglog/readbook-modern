@@ -58,7 +58,7 @@ using Microsoft::WRL::ComPtr;
 namespace {
 
 const wchar_t* kWindowClass = L"ReadBookModernWindow";
-const wchar_t* kWindowTitle = L"ReadBook 现代版 v1.0.9";
+const wchar_t* kWindowTitle = L"ReadBook 现代版 v1.0.10";
 const wchar_t* kVirtualHost = L"readbook.local";
 
 ComPtr<ICoreWebView2Controller> g_controller;

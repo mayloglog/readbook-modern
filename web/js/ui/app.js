@@ -28,7 +28,7 @@
   var LazyBook = window.RBLazyBook;
 
   var store = StoreApi.createStore();
-  var APP_VERSION = '1.0.9';
+  var APP_VERSION = '1.0.10';
   var LAZY_CHAPTER_LIMIT = 600;   // 体积不大但章数超过这个值也强制按需加载
 
   var S = {
@@ -141,6 +141,11 @@
   function applyTheme() {
     var t = currentTheme();
     var vars = Theme.cssVars(t, S.settings.sizeIndex, S.settings);
+    // 行距按 px 落地：行高倍数 × 字号 + 行间距增量，段间距再叠加到换行符所在行。
+    var basePx = (S.settings.fontSizePx || currentFontPx()) * (S.settings.lineHeight || 1.75);
+    var linePx = Math.max(8, basePx + (S.settings.lineSpacingPx || 0));
+    vars['--rb-line-height'] = linePx + 'px';
+    vars['--rb-para-line-height'] = Math.max(4, linePx + (S.settings.paragraphSpacingPx || 0)) + 'px';
     if (S.settings.fontOverride) {
       vars['--rb-font-family'] = Fonts.cssFamily(S.settings.fontOverride) + ', ' + vars['--rb-font-family'];
     }
@@ -846,13 +851,33 @@
    * 把正文追加到 frag。标题居中时只包一层 span，换行仍在 textContent 里，
    * 所以 Doc 的字符偏移、查找高亮和阅读比例都不会错位。
    */
+  /** 追加纯文本；换行符单独包一层 span 承载段间距，textContent 完全不变。 */
+  function appendTextChunk(frag, text) {
+    if (!text) return;
+    if (!S.settings.paragraphSpacingPx) {
+      frag.appendChild(document.createTextNode(text));
+      return;
+    }
+    var pos = 0, nl = text.indexOf('\n');
+    while (nl >= 0) {
+      if (nl > pos) frag.appendChild(document.createTextNode(text.slice(pos, nl)));
+      var br = document.createElement('span');
+      br.className = 'rb-para-break';
+      br.textContent = '\n';
+      frag.appendChild(br);
+      pos = nl + 1;
+      nl = text.indexOf('\n', pos);
+    }
+    if (pos < text.length) frag.appendChild(document.createTextNode(text.slice(pos)));
+  }
+
   function appendPlainDisplayText(frag, text, doc) {
     if (!S.settings.centerChapterTitles || !doc || !text) {
-      if (text) frag.appendChild(document.createTextNode(text));
+      appendTextChunk(frag, text);
       return;
     }
     var titles = chapterTitleSet(doc);
-    if (!titles.size) { frag.appendChild(document.createTextNode(text)); return; }
+    if (!titles.size) { appendTextChunk(frag, text); return; }
     var pos = 0, nl = text.indexOf('\n');
     while (nl >= 0) {
       var raw = text.slice(pos, nl + 1);
@@ -863,7 +888,7 @@
         span.textContent = raw;
         frag.appendChild(span);
       } else {
-        frag.appendChild(document.createTextNode(raw));
+        appendTextChunk(frag, raw);
       }
       pos = nl + 1;
       nl = text.indexOf('\n', pos);
@@ -876,7 +901,7 @@
         last.textContent = text.slice(pos);
         frag.appendChild(last);
       } else {
-        frag.appendChild(document.createTextNode(text.slice(pos)));
+        appendTextChunk(frag, text.slice(pos));
       }
     }
   }
@@ -1440,7 +1465,10 @@
       '<div class="grid2">' +
       '  <div>' +
       '    <h3>版式</h3>' +
-      '    <label class="row"><span>行间距</span><input id="setLineHeight" type="number" step="0.05" min="1" max="3" value="' + s.lineHeight + '"></label>' +
+      '    <label class="row"><span>行高倍数</span><input id="setLineHeight" type="number" step="0.05" min="1" max="3" value="' + s.lineHeight + '"></label>' +
+      '    <label class="row"><span>行间距 (px)</span><input id="setLineSpacingPx" type="number" step="0.5" min="-40" max="40" value="' + (s.lineSpacingPx || 0) + '"></label>' +
+      '    <label class="row"><span>段间距 (px)</span><input id="setParagraphSpacingPx" type="number" step="0.5" min="-40" max="40" value="' + (s.paragraphSpacingPx || 0) + '"></label>' +
+      '    <p class="hint">行间距 / 段间距可为负数，表示压缩行距或段距。</p>' +
       '    <label class="row"><span>字间距 (px)</span><input id="setLetter" type="number" step="0.5" min="0" max="8" value="' + s.letterSpacing + '"></label>' +
       '    <label class="row"><span>左右边距</span><input id="setMargin" type="number" step="1" min="0" max="30" value="' + (s.marginX || 0) + '"></label>' +
       '    <label class="row"><span>水线</span><input id="setRule" type="checkbox"' + (s.lineSpacingRule ? ' checked' : '') + '></label>' +
@@ -1766,6 +1794,8 @@
       foot.querySelector('#btnSaveSettings').addEventListener('click', function () {
         var g = function (id) { return body.querySelector('#' + id); };
         s.lineHeight = Math.max(1, Math.min(3, parseFloat(g('setLineHeight').value) || 1.75));
+        s.lineSpacingPx = Math.max(-40, Math.min(40, parseFloat(g('setLineSpacingPx').value) || 0));
+        s.paragraphSpacingPx = Math.max(-40, Math.min(40, parseFloat(g('setParagraphSpacingPx').value) || 0));
         s.letterSpacing = Math.max(0, Math.min(8, parseFloat(g('setLetter').value) || 0));
         s.marginX = Math.max(0, Math.min(30, parseFloat(g('setMargin').value) || 0));
         s.lineSpacingRule = g('setRule').checked;
