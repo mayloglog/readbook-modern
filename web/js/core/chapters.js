@@ -99,7 +99,8 @@
   function detectRule(text, rules) {
     var maxNum = -1, best = null, bestHits = null;
     var fallbackNum = -1, fallbackRule = null, fallbackHits = null;
-    var sample = String(text || '').slice(0, 512 * 1024);
+    var full = String(text || '');
+    var sample = full.slice(0, 512 * 1024);
     for (var i = 0; i < rules.length; i++) {
       var rule = rules[i];
       if (rule.kind && rule.kind !== 'title') continue;   // 处理规则不参与标题择优
@@ -132,9 +133,11 @@
     }
     if (!best && fallbackRule) {
       // 短文本兜底：用该规则的全部命中（不再按 1000 字间隔过滤）
-      return { rule: fallbackRule, count: fallbackNum, hits: collect(sample, fallbackRule), fallback: true };
+      return { rule: fallbackRule, count: fallbackNum, hits: collect(full, fallbackRule), fallback: true };
     }
-    return { rule: best, count: maxNum < 0 ? 0 : maxNum, hits: bestHits };
+    // 只在前 512KB 里择优规则；选定后必须在全文重新收集，否则书的后半部分没有目录
+    return { rule: best, count: maxNum < 0 ? 0 : maxNum,
+      hits: best ? collect(full, best) : bestHits };
   }
 
   /**

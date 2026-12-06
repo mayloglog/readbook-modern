@@ -27,6 +27,7 @@
   var LazyBook = window.RBLazyBook;
 
   var store = StoreApi.createStore();
+  var LAZY_CHAPTER_LIMIT = 600;   // 体积不大但章数超过这个值也强制按需加载
 
   var S = {
     settings: store.settings(),
@@ -543,29 +544,60 @@
   }
 
   /** 左侧悬停章节跳转列表：与顶栏「目录」共用 doc.chapters。 */
+  var tocRailItems = [];
+  var TOC_ROW_H = 30;
+
+  /** 目录侧栏只渲染视口附近的章节，几千章也不会一次塞满 DOM。 */
   function renderTocRail() {
     var list = (S.doc && S.doc.chapters) || [];
     var q = (el.tocRailFilter.value || '').trim().toLowerCase();
-    var items = list.map(function (c, i) { return { c: c, i: i }; })
+    tocRailItems = list.map(function (c, i) { return { c: c, i: i }; })
       .filter(function (x) { return !q || String(x.c.title || '').toLowerCase().indexOf(q) >= 0; });
-    el.tocRailList.innerHTML = items.length
-      ? items.map(function (x) {
-          return '<button class="toc-rail-item' + (x.c.level > 1 ? ' toc-sub' : '') + '" data-i="' + x.i + '" title="' +
-            escapeHtml(x.c.title || '') + '">' +
-            '<span class="toc-no">' + (x.i + 1) + '</span>' +
-            '<span class="toc-title">' + escapeHtml(x.c.title || ('第 ' + (x.i + 1) + ' 节')) + '</span></button>';
-        }).join('')
-      : '<div class="toc-rail-empty">' +
+    var scroller = el.tocRailList;
+    scroller.scrollTop = 0;
+    if (!tocRailItems.length) {
+      scroller.innerHTML = '<div class="toc-rail-empty">' +
         (q ? '没有匹配的章节。' : '当前文档没有章节。请在「设置 → 智能标题识别」中开启识别。') + '</div>';
-    el.tocRailList.querySelectorAll('.toc-rail-item').forEach(function (btn) {
-      btn.addEventListener('click', function () {
-        var c = list[Number(btn.getAttribute('data-i'))];
-        if (!c) return;
-        closeTocRail(true);
-        gotoGlobalRatio(c.ratio);
-      });
-    });
+      el.tocRail.dataset.dirty = '0';
+      return;
+    }
+    var spacer = document.createElement('div');
+    spacer.className = 'toc-rail-spacer';
+    spacer.style.height = (tocRailItems.length * TOC_ROW_H + 12) + 'px';
+    scroller.textContent = '';
+    scroller.appendChild(spacer);
     el.tocRail.dataset.dirty = '0';
+    renderTocWindow();
+  }
+
+  function renderTocWindow() {
+    if (!tocRailItems.length || !el.tocRailList.querySelector('.toc-rail-spacer')) return;
+    var scroller = el.tocRailList;
+    var old = scroller.querySelectorAll('.toc-rail-item');
+    for (var k = 0; k < old.length; k++) old[k].remove();
+    var top = scroller.scrollTop || 0;
+    var view = scroller.clientHeight || (el.tocRail.clientHeight - 40) || 400;
+    var start = Math.max(0, Math.floor(top / TOC_ROW_H) - 4);
+    var end = Math.min(tocRailItems.length, Math.ceil((top + view) / TOC_ROW_H) + 4);
+    var frag = document.createDocumentFragment();
+    for (var i = start; i < end; i++) {
+      var x = tocRailItems[i];
+      var btn = document.createElement('button');
+      btn.className = 'toc-rail-item' + (x.c.level > 1 ? ' toc-sub' : '');
+      btn.setAttribute('data-i', String(x.i));
+      btn.title = String(x.c.title || '');
+      btn.style.transform = 'translateY(' + (i * TOC_ROW_H) + 'px)';
+      var no = document.createElement('span');
+      no.className = 'toc-no';
+      no.textContent = String(x.i + 1);
+      var title = document.createElement('span');
+      title.className = 'toc-title';
+      title.textContent = x.c.title || ('第 ' + (x.i + 1) + ' 节');
+      btn.appendChild(no);
+      btn.appendChild(title);
+      frag.appendChild(btn);
+    }
+    scroller.appendChild(frag);
   }
 
   var railTimer = 0;
@@ -585,19 +617,53 @@
     else railTimer = setTimeout(hide, 220);
   }
 
+  /** 用开头样本估算全书章数：体积小但章数极多时也要走按需加载。 */
+  async function estimateChapterCount(file) {
+    var cfg = docOptions();
+    if (!cfg.titleDetect || !cfg.titleDetect.enabled) return 0;
+    var bytes = Math.min(file.size || 0, 512 * 1024);
+    if (bytes < 4096) return 0;
+    var head = new Uint8Array(await file.slice(0, bytes).arrayBuffer());
+    var det = Enc.detect(head);
+    var text = Enc.decode(head, det.encoding).text;
+    var rules = Chapters.resolveRules(cfg.titleDetect).filter(function (r) { return !r.kind || r.kind === 'title'; });
+    if (!rules.length) return 0;
+    var best = Chapters.detectRule(text, rules);
+    var hits = best ? best.count : 0;
+    return hits > 0 ? Math.round(hits * (file.size / bytes)) : 0;
+  }
+
   function openFile(file) {
-    var reader = new FileReader();
-    if (file.size > LazyBook.THRESHOLD && !/\.epub$/i.test(file.name || '')) {
-      openLargeFile(file);
+    if (/\.epub$/i.test(file.name || '')) {
+      var epubReader = new FileReader();
+      epubReader.onload = function () {
+        if (!Epub) { toast('EPUB 模块未加载'); return; }
+        openEpub(new Uint8Array(epubReader.result), file);
+      };
+      epubReader.onerror = function () { toast('读取文件失败'); };
+      epubReader.readAsArrayBuffer(file);
       return;
     }
+    var token = ++S.openToken;
+    var needLazy = file.size > LazyBook.THRESHOLD;
+    if (!needLazy) {
+      // 3～4 MB 但塞了几千章的书同样会把整本塞进 DOM，按样本估算章数提前拦截
+      estimateChapterCount(file).then(function (n) {
+        if (token !== S.openToken) return;
+        if (n >= LAZY_CHAPTER_LIMIT) openLargeFile(file);
+        else openSmallFile(file);
+      }).catch(function () {
+        if (token === S.openToken) openSmallFile(file);
+      });
+      return;
+    }
+    openLargeFile(file);
+  }
+
+  function openSmallFile(file) {
+    var reader = new FileReader();
     reader.onload = function () {
       var bytes = new Uint8Array(reader.result);
-      if (/\.epub$/i.test(file.name || '')) {
-        if (!Epub) { toast('EPUB 模块未加载'); return; }
-        openEpub(bytes, file);
-        return;
-      }
       var det = Enc.detect(bytes);
       S.ratio = 0;
       openBytes(bytes, file.name, S.encoding);   // 默认按设置里的编码（默认 UTF-8）打开
@@ -2465,6 +2531,15 @@
     el.tocRail.addEventListener('mouseleave', function () { closeTocRail(false); });
     el.tocRail.addEventListener('focusin', openTocRail);
     el.tocRailFilter.addEventListener('input', renderTocRail);
+    el.tocRailList.addEventListener('scroll', renderTocWindow);
+    el.tocRailList.addEventListener('click', function (e) {
+      var btn = e.target.closest ? e.target.closest('.toc-rail-item') : null;
+      if (!btn) return;
+      var c = ((S.doc && S.doc.chapters) || [])[Number(btn.getAttribute('data-i'))];
+      if (!c) return;
+      closeTocRail(true);
+      gotoGlobalRatio(c.ratio);
+    });
     el.btnShelfClose.addEventListener('click', function () { toggleShelf(false); });
     el.shelfFilter.addEventListener('input', renderShelf);
     el.shelfList.addEventListener('click', function (e) {
