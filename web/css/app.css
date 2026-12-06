@@ -277,7 +277,8 @@ body {
 /* 滚动模式下相邻章节连续排版：边界不替换 DOM，阅读视线自然流过 */
 .rb-chapter-stream { display: block; }
 
-.paper .rb-para-break { line-height: var(--rb-para-line-height, inherit); }
+/* 段间距用零高度块 + margin-top 实现，只加在下一行，不跨换行影响段末行 */
+.paper .rb-para-gap { height: 0; margin-top: var(--rb-para-gap, 0); }
 .paper .rb-chapter-title {
   display: block;
   text-align: center;

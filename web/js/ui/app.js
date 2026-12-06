@@ -145,7 +145,7 @@
     var basePx = (S.settings.fontSizePx || currentFontPx()) * (S.settings.lineHeight || 1.75);
     var linePx = Math.max(8, basePx + (S.settings.lineSpacingPx || 0));
     vars['--rb-line-height'] = linePx + 'px';
-    vars['--rb-para-line-height'] = Math.max(4, linePx + (S.settings.paragraphSpacingPx || 0)) + 'px';
+    vars['--rb-para-gap'] = (S.settings.paragraphSpacingPx || 0) + 'px';
     if (S.settings.fontOverride) {
       vars['--rb-font-family'] = Fonts.cssFamily(S.settings.fontOverride) + ', ' + vars['--rb-font-family'];
     }
@@ -851,7 +851,7 @@
    * 把正文追加到 frag。标题居中时只包一层 span，换行仍在 textContent 里，
    * 所以 Doc 的字符偏移、查找高亮和阅读比例都不会错位。
    */
-  /** 追加纯文本；换行符单独包一层 span 承载段间距，textContent 完全不变。 */
+  /** 追加纯文本；在换行符之后插入零高度块承载段间距，textContent 完全不变。 */
   function appendTextChunk(frag, text) {
     if (!text) return;
     if (!S.settings.paragraphSpacingPx) {
@@ -860,11 +860,11 @@
     }
     var pos = 0, nl = text.indexOf('\n');
     while (nl >= 0) {
-      if (nl > pos) frag.appendChild(document.createTextNode(text.slice(pos, nl)));
-      var br = document.createElement('span');
-      br.className = 'rb-para-break';
-      br.textContent = '\n';
-      frag.appendChild(br);
+      // 换行符本身仍是普通文本，排在它后面的空块只影响下一段的起始位置
+      frag.appendChild(document.createTextNode(text.slice(pos, nl + 1)));
+      var gap = document.createElement('div');
+      gap.className = 'rb-para-gap';
+      frag.appendChild(gap);
       pos = nl + 1;
       nl = text.indexOf('\n', pos);
     }
