@@ -1931,7 +1931,12 @@
       '<p class="hint">最大区别：原版依赖 Win32 GDI 绘制与 DirectX 全屏；现代版用浏览器排版，' +
       '并补上了原版没有的：编码手动切换、书架缓存、阅读统计可视化、方案导入导出。</p>' +
       '<p class="hint">工具栏末尾的「自动隐藏」复选框：勾选后鼠标离开窗口顶部 3 秒，' +
-      '工具栏会自动收起；把鼠标移回窗口顶部即可唤回，类似 Windows 自动隐藏任务栏。</p>';
+      '工具栏会自动收起；把鼠标移回窗口顶部即可唤回，类似 Windows 自动隐藏任务栏。</p>' +
+      '<h3>贡献者</h3>' +
+      '<ul>' +
+      '<li>原始版本 / 逆向还原：ReadBook 现代版 · <a href="https://github.com/owo1000/readbook-modern" target="_blank" rel="noopener">github.com/owo1000/readbook-modern</a></li>' +
+      '<li>本分支维护与功能扩展：mayloglog · <a href="https://github.com/mayloglog/readbook-modern" target="_blank" rel="noopener">github.com/mayloglog/readbook-modern</a></li>' +
+      '</ul>';
     Object.keys(g).forEach(function (k) {
       html += '<h3>' + k + '</h3>' + table(g[k]);
     });

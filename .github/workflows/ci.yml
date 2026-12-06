@@ -49,5 +49,5 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: readbook-modern-deb
-          path: dist/readbook-modern_1.0.4_all.deb
+          path: dist/readbook-modern_*.deb
           if-no-files-found: error

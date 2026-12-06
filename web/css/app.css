@@ -402,6 +402,7 @@ kbd {
 }
 .modal-body textarea { min-height: 220px; font-family: ui-monospace, Consolas, monospace; line-height: 1.6; }
 .modal-body .hint { color: var(--chrome-muted); font-size: 12px; margin: 6px 0 0; }
+.modal-body a { color: var(--accent); }
 .theme-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 9px; }
 .theme-card {
   border: 1px solid var(--chrome-border); border-radius: 10px; padding: 9px;

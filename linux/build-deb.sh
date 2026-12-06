@@ -5,7 +5,8 @@ set -e
 
 HERE=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 ROOT=$(dirname -- "$HERE")
-OUTPUT="$ROOT/dist/readbook-modern_1.0.4_all.deb"
+VERSION=$(sed -n 's/^VERSION = "\(.*\)"$/\1/p' "$HERE/make_deb.py" | head -1)
+OUTPUT="$ROOT/dist/readbook-modern_${VERSION}_all.deb"
 
 echo "==> 构建 Debian 包：$OUTPUT"
 python3 "$HERE/make_deb.py"

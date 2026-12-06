@@ -22,10 +22,10 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 SRC = ROOT
-OUT = ROOT / "dist" / "readbook-modern_1.0.4_all.deb"
 STAGE = HERE / ".deb-stage"
 PKG = "readbook-modern"
 VERSION = "1.0.9"
+OUT = ROOT / "dist" / f"readbook-modern_{VERSION}_all.deb"
 PORT = 8765
 
 # ---------------------------------------------------------------- 启动器
