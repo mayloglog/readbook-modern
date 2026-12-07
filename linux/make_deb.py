@@ -130,12 +130,46 @@ def main():
             "(function(){var a=%s;window.__RB_INSTALLED_FONTS__=a;"
             "if(window.RBFonts&&window.RBFonts.setInstalled){RBFonts.setInstalled(a);}})();" % data
         )
+        # WebKit2GTK 各版本 run_javascript 签名不同：老版本带
+        # (script, cancellable, callback, user_data)，新版本可只传 script。
         try:
             webview.run_javascript(script, None, None, None)
+            return
+        except TypeError:
+            pass
+        except Exception:
+            return
+        try:
+            webview.run_javascript(script)
         except Exception:
             pass
 
-    webview.connect("load-finished", inject_fonts)
+    def connect_loaded(view, callback):
+        """兼容不同 WebKitGTK 版本。
+
+        WebKit2（WebKit2.WebView）的信号是 load-changed，需判断
+        WebKit2.LoadEvent.FINISHED；老式 WebKit1（WebKit.WebView）才有
+        load-finished。部分发行版的 gir 包还会给两者做别名，所以优先试
+        load-changed，失败再回退 load-finished，都不支持时给出提示而不崩溃。
+        """
+        if hasattr(WebKit2, "LoadEvent"):
+            def on_load_changed(_view, event, *_):
+                if event == WebKit2.LoadEvent.FINISHED:
+                    callback(_view)
+
+            try:
+                view.connect("load-changed", on_load_changed)
+                return True
+            except TypeError:
+                pass
+        try:
+            view.connect("load-finished", callback)
+            return True
+        except TypeError:
+            return False
+
+    if not connect_loaded(webview, inject_fonts):
+        sys.stderr.write("警告：当前 WebKitGTK 不支持加载完成信号，已安装字体列表可能未注入。\n")
     webview.load_uri("http://127.0.0.1:%d/index.html" % PORT)
 
     box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
