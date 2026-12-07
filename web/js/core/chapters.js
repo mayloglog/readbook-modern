@@ -57,8 +57,22 @@
     // 而是「章节正文开头重复出现书名/章节标题时删掉那一行」的处理规则。
     { id: -26, name: '移除重复标题（legado）', kind: 'removeDuplicateTitle', enable: true,
       pattern: '^(?:\\s|\\p{P}|书名)*标题[\\t\\x0B\\f\\p{Zs}]*(?:(?:\\r\\n|\\r|\\n)\\s*|$)',
-      note: '对应 legado: ^(\\s|\\p{P}|$namePattern)*$titlePattern[\\t\\x0B\\f\\p{Zs}]*(?:(?:\\r\\n|\\r|\\n)\\s*|$)' }
+      note: '对应 legado: ^(\\s|\\p{P}|$namePattern)*$titlePattern[\\t\\x0B\\f\\p{Zs}]*(?:(?:\\r\\n|\\r|\\n)\\s*|$)' },
+    // 特殊章节：终章 / 番外 / 后记 / 尾声 等，支持括号、序号与副标题。
+    // legado 原有规则只覆盖「终章」「番外」独占一行；这里补齐「番外一」「【番外】」
+    // 「终章 大结局」「完结感言」「作者的话」等常见变体。
+    { id: -27, name: '特殊章节（终章/番外等）', enable: true,
+      pattern: '^[ \\t　]{0,4}(?:[【〔〖「『〈（(][ \\t　]{0,2})?(?:序章|楔子|引子|前言|序言|正文(?!完|结)|终章|大结局|后记|后序|尾声|尾章|番外|外传|特别篇|特别章|彩蛋|完结感言|作者的话)(?:[ 　:：·•\\-—_]{0,4}[^\\n]{0,30})?(?:[)）】〕〗』」〉\\]])?[ \\t　]{0,4}$' }
   ];
+
+  /**
+   * 特殊规则：信任 TXT 排版——正文段落以空格缩进，顶格（无缩进）的行即章节标题。
+   * 不放入 BUILTIN / 规则集，因此不参与自动择优；由 noIndentAsTitle 开关单独启用。
+   */
+  var NO_INDENT_RULE = {
+    id: -28, name: '信任TXT排版（无缩进即标题）',
+    pattern: '^[^\\s　][^\\n]{0,40}$', flags: 'gm'
+  };
 
   var DEFAULT_RULESETS = [
     { id: 'legado-default', name: 'legado 默认（推荐）', mode: 'enabled', rules: BUILTIN.filter(function (r) { return r.enable; }) },
@@ -284,6 +298,20 @@
       result = { rule: null, count: all.length, hits: dedupeHits(all) };
     }
     var hits = result.hits || [];
+    // 独立开关：信任 TXT 排版，顶格无缩进的行视为标题。
+    // noIndentOnly 表示用户只开了这一条（主标题识别关闭），此时完全以它为准。
+    if (c.noIndentAsTitle) {
+      var noHits = collect(s, NO_INDENT_RULE);
+      if (c.noIndentOnly) {
+        result = { rule: NO_INDENT_RULE, count: noHits.length, hits: noHits };
+        hits = noHits;
+      } else {
+        hits = dedupeHits(hits.concat(noHits).sort(function (a, b) {
+          return a.start - b.start || b.end - a.end;
+        }));
+        result.count = (result.count || 0) + noHits.length;
+      }
+    }
     // legado「移除重复标题」：章节正文开头若重复书名/标题行则删除
     var dupRule = rules.filter(function (r) { return r.kind === 'removeDuplicateTitle' && r.enable !== false; })[0];
     var dupInfo = { removed: 0 };
@@ -359,6 +387,7 @@
 
   return {
     BUILTIN: BUILTIN,
+    NO_INDENT_RULE: NO_INDENT_RULE,
     DEFAULT_RULESETS: DEFAULT_RULESETS,
     compile: compile,
     detectRule: detectRule,

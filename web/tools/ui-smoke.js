@@ -388,7 +388,7 @@ async function main() {
   const ui = await evaluate(`(() => {
     document.getElementById('btnSettings').click();
     const b = document.getElementById('modalBody');
-    const need = ['setTypoOn','typoRuleList','btnTypoAddRule','btnTypoResetRules','setSegOn','customThemeBox','btnExportThemeIni','tocRailTrigger','tocRail','tocRailList'];
+    const need = ['setTypoOn','typoRuleList','btnTypoAddRule','btnTypoResetRules','setSegOn','setNoIndentTitle','customThemeBox','btnExportThemeIni','tocRailTrigger','tocRail','tocRailList'];
     const missing = need.filter(id => !document.getElementById(id) && !b.querySelector('#' + id));
     const gone = ['setTypoIndent','setTypoRulesOn','setSmartSegOn','setTol','setTypoRe','setTypoDrop'].filter(id => b.querySelector('#' + id));
     const rows = [...b.querySelectorAll('#typoRuleList .trule')];
@@ -411,6 +411,7 @@ async function main() {
   check('设置面板：智能排版矫正统一规则链、左侧章节跳转可用',
     ui.missing.length === 0 && ui.gone.length === 0 && ui.count >= 11 &&
     /段首空格/.test(ui.kinds.join('|')) && /智能分段/.test(ui.kinds.join('|')) &&
+    /标题上方空一行/.test(ui.kinds.join('|')) &&
     ui.iniOk && ui.before === false && ui.after === true, JSON.stringify(ui));
 
   // 10. 大文件按需加载：legado 式字节偏移目录 + 当前章渲染

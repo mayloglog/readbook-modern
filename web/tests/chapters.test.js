@@ -12,9 +12,9 @@ const SAMPLE = [
   '　　第三章 归途', LONG, LONG
 ].join('\n');
 
-test('内置规则数量与 legado 一致（25 条标题 + 1 条移除重复标题）', () => {
-  assert.equal(Chapters.BUILTIN.length, 26);
-  assert.equal(Chapters.BUILTIN.filter(r => !r.kind).length, 25);
+test('内置规则数量（26 条标题 + 1 条移除重复标题）', () => {
+  assert.equal(Chapters.BUILTIN.length, 27);
+  assert.equal(Chapters.BUILTIN.filter(r => !r.kind).length, 26);
   assert.ok(Chapters.DEFAULT_RULESETS[0].rules.length > 0);
 });
 
@@ -30,6 +30,26 @@ test('自动识别中文章节标题并切分', () => {
   assert.ok(titles.length >= 3, `实际标题: ${JSON.stringify(titles)}`);
   assert.ok(titles.some(t => t.includes('第一章')));
   assert.ok(titles.some(t => t.includes('第二章')));
+});
+
+test('特殊章节标题（终章/番外/后记等）可被识别', () => {
+  const rule = Chapters.BUILTIN.find(r => r.id === -27);
+  assert.ok(rule && rule.enable !== false);
+  const text = [
+    '番外一 日常', LONG,
+    '终章 大结局', LONG,
+    '【番外】', LONG,
+    '后记', LONG,
+    '尾声', LONG,
+    '外传 其二', LONG,
+    '完结感言', LONG,
+    '这是一个终章式的结局', LONG
+  ].join('\n');
+  const r = Chapters.split(text, { mode: 'set', sets: [{ id: 'x', name: 'x', rules: [rule] }] });
+  const titles = r.segments.filter(s => !s.isPreamble).map(s => s.title);
+  ['番外一 日常', '终章 大结局', '【番外】', '后记', '尾声', '外传 其二', '完结感言']
+    .forEach(t => assert.ok(titles.includes(t), `未识别 ${t}: ${JSON.stringify(titles)}`));
+  assert.ok(!titles.some(t => t.includes('这是一个终章式的结局')), '不应把正文行误判为标题');
 });
 
 test('自定义正则规则生效', () => {
@@ -116,4 +136,17 @@ test('移除重复标题规则可关闭', () => {
     ] }]
   });
   assert.equal(r.removedDuplicateTitles, 0);
+});
+
+test('独立规则：信任 TXT 排版，无缩进的行视为标题', () => {
+  const hits = Chapters.collect('　缩进正文。\n顶格标题。\n　　又缩进。', Chapters.NO_INDENT_RULE);
+  assert.deepEqual(hits.map((h) => h.title), ['顶格标题。']);
+
+  const text = ['第一章 铁掌帮', '　　市区中心地带一条商业街。', '番外一 日常', '　　番外正文。'].join('\n');
+  const r = Chapters.split(text, {
+    enabled: true, noIndentAsTitle: true, noIndentOnly: true,
+    mode: 'auto', sets: Chapters.DEFAULT_RULESETS
+  });
+  assert.deepEqual(r.segments.filter((s) => !s.isPreamble).map((s) => s.title),
+    ['第一章 铁掌帮', '番外一 日常']);
 });

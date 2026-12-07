@@ -9,7 +9,7 @@ const Chapters = require('../js/core/chapters.js');
 test('默认规则链包含全部规则且顺序固定', () => {
   const rules = T.defaultRules({});
   const kinds = rules.map((r) => r.kind);
-  assert.equal(kinds.length, 11);
+  assert.equal(kinds.length, 13);
   assert.deepEqual(kinds.slice(0, 3), ['trimLines', 'indent', 'dropPageNumber']);
   assert.ok(kinds.includes('smartSegment'));
   assert.ok(kinds.includes('replace'));
@@ -103,4 +103,45 @@ test('段落重拍后补回段首标记，标题后的段落不再丢失全角�
   const lines = out.split('\n');
   assert.equal(lines[0].trim(), '1.多萝茜');
   assert.ok(lines.slice(1).filter((x) => x.trim()).every((x) => x.startsWith('　　')), JSON.stringify(out));
+});
+
+test('章节标题上方空一行，不受「去除空段落」影响', () => {
+  const text = '第一章 铁掌帮\n　　市区中心地带一条商业街。\n第二章 风云\n　　后续正文。';
+  const detect = { enabled: true, mode: 'auto', sets: Chapters.DEFAULT_RULESETS };
+  const rules = T.defaultRules({});
+  const out = T.apply(text, { rules, Chapters, titleDetect: detect }).text;
+  assert.ok(out.includes('商业街。\n\n第二章 风云'), JSON.stringify(out));
+  assert.ok(!out.includes('\uE000'), '哨兵应已还原为空行');
+  // 即使把空行规则放到「去除空段落」之前，插入的空行依然保留
+  const moved = rules.slice();
+  const blank = moved.splice(moved.findIndex((r) => r.kind === 'blankBeforeTitle'), 1)[0];
+  moved.splice(moved.findIndex((r) => r.kind === 'dropEmptyLines'), 0, blank);
+  const out2 = T.apply(text, { rules: moved, Chapters, titleDetect: detect }).text;
+  assert.ok(out2.includes('商业街。\n\n第二章 风云'), JSON.stringify(out2));
+});
+
+test('信任 TXT 排版：顶格标题不会被段首缩进抹掉', () => {
+  const text = '第一章 铁掌帮\n　　市区中心地带一条商业街。\n番外一 日常\n　　番外正文。';
+  const detect = {
+    enabled: true, noIndentAsTitle: true, noIndentOnly: true,
+    mode: 'auto', sets: Chapters.DEFAULT_RULESETS
+  };
+  const out = T.apply(text, { rules: T.defaultRules({}), Chapters, titleDetect: detect }).text;
+  assert.ok(out.includes('\n\n番外一 日常\n'), JSON.stringify(out));
+  assert.ok(!out.includes('　　番外一 日常'), '顶格标题不应被补缩进');
+});
+
+test('以【开头的正文补段首空格，只有含章节词的才算标题', () => {
+  const text = '【系统提示】任务已更新。\n【番外】雨后初晴\n　　正文段落。';
+  const rules = [{ kind: 'indent', value: 2, enabled: true }];
+  // 无标题识别时走 isChapter() 兜底：括号行只有含章节词才跳过缩进
+  const fallback = T.apply(text, { rules }).text.split('\n');
+  assert.ok(fallback[0].startsWith('　　【系统提示】'), JSON.stringify(fallback));
+  assert.ok(fallback[1].startsWith('【番外】'), JSON.stringify(fallback));
+  // 开启标题识别后，以真实识别结果为准，行为一致
+  const detected = T.apply(text, {
+    rules, Chapters, titleDetect: { enabled: true, mode: 'auto', sets: Chapters.DEFAULT_RULESETS }
+  }).text.split('\n');
+  assert.ok(detected[0].startsWith('　　【系统提示】'), JSON.stringify(detected));
+  assert.ok(detected[1].startsWith('【番外】'), JSON.stringify(detected));
 });

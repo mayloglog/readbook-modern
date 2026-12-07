@@ -32,7 +32,7 @@
   var LAZY_CHAPTER_LIMIT = 600;   // 体积不大但章数超过这个值也强制按需加载
 
   var S = {
-    settings: store.settings(),
+    settings: ensureSegmentRules(store.settings()),
     themes: [],
     themeIndex: 0,
     doc: null,
@@ -73,6 +73,25 @@
   });
 
   /* ==================================================================== 工具 */
+  /** 旧配置里保存的内置规则集若缺少新增规则，补进去；不覆盖用户已有改动。 */
+  function ensureSegmentRules(settings) {
+    var sets = settings && settings.segmentRuleSets;
+    if (!sets || !sets.length || !Chapters || !Chapters.BUILTIN) return settings;
+    var fresh = Chapters.BUILTIN.filter(function (r) { return r.id === -27; });
+    if (!fresh.length) return settings;
+    ['legado-default', 'legado-all'].forEach(function (id) {
+      var set = sets.filter(function (x) { return x.id === id; })[0];
+      if (!set) return;
+      set.rules = set.rules || [];
+      fresh.forEach(function (r) {
+        if (!set.rules.some(function (x) { return x.id === r.id; })) {
+          set.rules.push(JSON.parse(JSON.stringify(r)));
+        }
+      });
+    });
+    return settings;
+  }
+
   function toast(msg, ms) {
     el.toast.textContent = msg;
     el.toast.hidden = false;
@@ -170,6 +189,8 @@
   /* ==================================================================== 文档 */
   /** 统一的 Doc.create 参数：排版矫正规则 + 用户手动修正会随每次重建一起应用。 */
   function docOptions(extra) {
+    var noIndent = !!S.settings.noIndentTitleEnabled;
+    var titleOn = !!S.settings.titleDetectEnabled;
     var o = {
       smartSegment: {
         enabled: !!S.settings.smartSegmentEnabled,
@@ -183,7 +204,9 @@
           ? S.settings.typoRules : Typography.defaultRules(S.settings)
       },
       titleDetect: {
-        enabled: !!S.settings.titleDetectEnabled,
+        enabled: titleOn || noIndent,
+        noIndentAsTitle: noIndent,
+        noIndentOnly: noIndent && !titleOn,
         mode: S.settings.segmentMode || 'auto',
         sets: (S.settings.segmentRuleSets && S.settings.segmentRuleSets.length) ? S.settings.segmentRuleSets : Chapters.DEFAULT_RULESETS,
         activeSet: S.settings.segmentActiveSet || 'legado-default'
@@ -686,9 +709,10 @@
     var det = Enc.detect(head);
     var text = Enc.decode(head, det.encoding).text;
     var rules = Chapters.resolveRules(cfg.titleDetect).filter(function (r) { return !r.kind || r.kind === 'title'; });
-    if (!rules.length) return 0;
-    var best = Chapters.detectRule(text, rules);
+    if (!rules.length && !cfg.titleDetect.noIndentAsTitle) return 0;
+    var best = (rules.length && !cfg.titleDetect.noIndentOnly) ? Chapters.detectRule(text, rules) : null;
     var hits = best ? best.count : 0;
+    if (cfg.titleDetect.noIndentAsTitle) hits += Chapters.collect(text, Chapters.NO_INDENT_RULE).length;
     return hits > 0 ? Math.round(hits * (file.size / bytes)) : 0;
   }
 
@@ -1592,6 +1616,8 @@
       '<h3>智能标题识别</h3>' +
       '<p class="hint">从 legado 移植的 25 条标题正则与「移除重复标题」处理规则。"自动择优"逐条试匹配挑最合适的一条；"单套"只取当前规则集；"合并"汇总所有启用套。支持自定义正则、多套切换/合并，识别结果生成顶栏「目录」。</p>' +
       '<label class="row"><span>启用智能标题识别</span><input id="setSegOn" type="checkbox"' + (s.titleDetectEnabled ? ' checked' : '') + '></label>' +
+      '<label class="row"><span>信任 TXT 排版（无缩进即标题）</span><input id="setNoIndentTitle" type="checkbox"' + (s.noIndentTitleEnabled ? ' checked' : '') + '></label>' +
+      '<p class="hint">单独开关，不依赖上面的正则规则：正文段落以空格缩进，顶格（无缩进）的行会被识别为章节标题。适合排版规范的 TXT；只开这一条时完全按无缩进判定。</p>' +
       '<label class="row"><span>章节标题居中显示</span><input id="setCenterTitles" type="checkbox"' + (s.centerChapterTitles ? ' checked' : '') + '></label>' +
       '<label class="row"><span>规则模式</span><select id="setSegMode">' +
       '<option value="auto">自动择优（推荐）</option><option value="set">单套切换</option><option value="merge">合并所有启用套</option></select></label>' +
@@ -1687,6 +1713,8 @@
           case 'smartSegment':
             return '<label class="trule-tol-label">误差 <input class="trule-tol" type="number" min="0" max="20" value="' +
               (Number(r.tolerance) >= 0 ? Number(r.tolerance) : 6) + '"></label>';
+          case 'blankBeforeTitle':
+            return '<span class="trule-note muted">无参数 · 始终保留空行</span>';
           case 'trimLines': case 'dropPageNumber': case 'dropZeroWidth': case 'dropHtmlBlock':
           case 'unescapeQuotes': case 'colonQuote': case 'dropWordCount': case 'dropAuthor':
           case 'dropEmptyLines':
@@ -1919,6 +1947,7 @@
         s.smartSegmentEnabled = !!segRule;
         s.tolerance = segRule ? segRule.tolerance : s.tolerance;
         s.titleDetectEnabled = g('setSegOn').checked;
+        s.noIndentTitleEnabled = g('setNoIndentTitle').checked;
         s.centerChapterTitles = g('setCenterTitles').checked;
         s.segmentMode = g('setSegMode').value;
         s.segmentActiveSet = g('setSegActive').value;
@@ -1986,7 +2015,7 @@
       var res = store.importReadBookIni(text);
       var extra = res.themes.map(function (t, i) { return Theme.parse(t.value, 'ini-' + t.index); }).filter(Boolean);
       buildThemes(extra);
-      S.settings = store.settings();
+      S.settings = ensureSegmentRules(store.settings());
       applyTheme();
       closeModal();
       toast('已导入 ' + extra.length + ' 套方案与阅读参数');
@@ -3013,6 +3042,18 @@
       var emptyRule = { id: 'dropEmptyLines', name: '去除空段落', kind: 'dropEmptyLines', enabled: true, builtin: true };
       if (segAt >= 0) S.settings.typoRules.splice(segAt + 1, 0, emptyRule);
       else S.settings.typoRules.push(emptyRule);
+      store.saveSettings(S.settings);
+    }
+    // 老配置没有「章节标题上方空一行」规则，补到「去除空段落」之后（哨兵保证不受其影响）
+    if (S.settings.typoRules && S.settings.typoRules.length &&
+        !S.settings.typoRules.some(function (r) { return r && r.kind === 'blankBeforeTitle'; })) {
+      var emptyAt = -1;
+      S.settings.typoRules.forEach(function (r, i) {
+        if (r && r.kind === 'dropEmptyLines') emptyAt = i;
+      });
+      var blankRule = { id: 'blankBeforeTitle', name: '章节标题上方空一行', kind: 'blankBeforeTitle', enabled: true, builtin: true };
+      if (emptyAt >= 0) S.settings.typoRules.splice(emptyAt + 1, 0, blankRule);
+      else S.settings.typoRules.push(blankRule);
       store.saveSettings(S.settings);
     }
     buildThemes([Theme.customFromIni(S.settings.customThemeIni)]);
