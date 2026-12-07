@@ -30,7 +30,7 @@
   var FALLBACK_BYTES = 1024 * 1024;   // 未开标题识别时的定长分块
   var HEAD_BYTES = 512 * 1024;        // legado 只用前 512 KB 做规则择优 / 编码识别
   var CACHE_PREFIX = 'rbmod:lazyidx:';
-  var CACHE_VERSION = 3;
+  var CACHE_VERSION = 4;
   var MAX_CACHE_CHAPTERS = 3;         // legado 的 3 章滑动窗口
   // 标题规则误命中（例如只识别到书名）时会把整本当一章：渲染超大章会卡死。
   // 目录建好后统一按扫描时的完整行边界把超长章切成 1MB 以内的阅读单元。
@@ -122,6 +122,8 @@
       enabled: !!t.enabled,
       mode: t.mode || 'auto',
       activeSet: t.activeSet || '',
+      noIndentAsTitle: !!t.noIndentAsTitle,
+      noIndentOnly: !!t.noIndentOnly,
       encoding: opts.encoding || 'auto',
       rules: rules
     });
@@ -223,17 +225,29 @@
     }
   }
 
-  /** 规则择优只在开头 512 KB 上做（legado getTocRule）。 */
-  function pickRule(sample, titleDetect) {
+  /**
+   * 目录扫描用的规则列表：主规则（legado 开头 512KB 择优）+ 终章/番外等补充规则
+   * + 可选的「无缩进即标题」。后两者命中数远低于主流编号规则，必须并列收集。
+   */
+  function pickRules(sample, titleDetect) {
     var t = titleDetect || {};
-    var rules = Chapters.resolveRules(t);
-    var titleRules = rules.filter(function (r) { return !r.kind || r.kind === 'title'; });
-    if (!titleRules.length) return null;
-    if (t.mode === 'auto' || !t.mode) {
-      var best = Chapters.detectRule(sample, titleRules);
-      return best && best.rule ? best.rule : null;
+    if (t.noIndentOnly) return [Chapters.NO_INDENT_RULE];
+    var titleRules = Chapters.resolveRules(t).filter(function (r) { return !r.kind || r.kind === 'title'; });
+    var primary = null;
+    if (titleRules.length) {
+      if (t.mode === 'auto' || !t.mode) {
+        var best = Chapters.detectRule(sample, titleRules);
+        primary = best && best.rule ? best.rule : titleRules[0];
+      } else {
+        primary = titleRules[0];
+      }
     }
-    return titleRules[0];
+    var out = primary ? [primary] : [];
+    Chapters.auxiliaryRules(t).forEach(function (r) {
+      if (!out.some(function (x) { return x.pattern === r.pattern; })) out.push(r);
+    });
+    if (t.noIndentAsTitle) out.push(Chapters.NO_INDENT_RULE);
+    return out;
   }
 
   /**
@@ -265,10 +279,11 @@
 
     var sample = Enc.decode(headBytes, encoding).text;
     var detectEnabled = !!(o.titleDetect && o.titleDetect.enabled);
-    var rule = detectEnabled ? pickRule(sample, o.titleDetect) : null;
+    var rules = detectEnabled ? pickRules(sample, o.titleDetect) : [];
+    var ruleName = rules.map(function (r) { return r.name || r.pattern; }).join(' + ') || '定长分块';
     var chapters = [{ title: (file.name || '正文').replace(/\.[^.]+$/, ''), start: 0, end: size }];
     var found = 0;
-    var step = o.chunkBytes || (rule ? CHUNK_BYTES : FALLBACK_BYTES);
+    var step = o.chunkBytes || (rules.length ? CHUNK_BYTES : FALLBACK_BYTES);
     var chunkBases = [];
 
     await scanChunks(file, encoding, {
@@ -276,7 +291,7 @@
       onChunk: function (c) {
         if (c.base > 0) chunkBases.push(c.base);
         var bases = [];
-        if (rule) {
+        rules.forEach(function (rule, ri) {
           var hits = Chapters.collect(c.text, rule);
           for (var i = 0; i < hits.length; i++) {
             var h = hits[i];
@@ -285,11 +300,14 @@
             if (line >= 0) at = c.base + c.maps.bytes[line];
             else at = c.base + Enc.encode(c.text.slice(0, h.start), encoding).length;
             if (at < 0 || at >= size) continue;
-            bases.push({ title: h.title, start: at });
+            // 同一行被多条规则命中时优先保留更具体的规则（无缩进规则放最后）
+            bases.push({ title: h.title, start: at, order: ri });
           }
-        } else if (c.base > 0) {
+        });
+        if (!rules.length && c.base > 0) {
           bases.push({ title: '第 ' + (chapters.length + 1) + ' 节', start: c.base });
         }
+        bases.sort(function (a, b) { return a.start - b.start || a.order - b.order; });
         bases.forEach(function (b) {
           if (b.start === 0 && chapters.length === 1 && chapters[0].start === 0) {
             // 第一个标题就在文件开头：直接复用第 0 章，不重复插一条
@@ -312,13 +330,13 @@
     });
     var finalChapters = finishChapters(unique, size, chunkBases);
     writeCache(file, sig, {
-      version: CACHE_VERSION, encoding: encoding, ruleName: rule ? (rule.name || rule.pattern) : '定长分块',
+      version: CACHE_VERSION, encoding: encoding, ruleName: ruleName,
       chapters: finalChapters, splits: chunkBases
     });
     return {
       file: file, name: file.name || '未命名', size: size, lastModified: file.lastModified || 0,
       encoding: encoding, detection: det, chapters: finalChapters,
-      ruleName: rule ? (rule.name || rule.pattern) : '定长分块', fromCache: false,
+      ruleName: ruleName, fromCache: false,
       cache: new Map(), pending: new Map(),
       titleDetectConfig: JSON.parse(JSON.stringify(o.titleDetect || null)),
       configSignature: sig, generation: 0

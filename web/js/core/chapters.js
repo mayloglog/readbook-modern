@@ -61,8 +61,10 @@
     // 特殊章节：终章 / 番外 / 后记 / 尾声 等，支持括号、序号与副标题。
     // legado 原有规则只覆盖「终章」「番外」独占一行；这里补齐「番外一」「【番外】」
     // 「终章 大结局」「完结感言」「作者的话」等常见变体。
-    { id: -27, name: '特殊章节（终章/番外等）', enable: true,
-      pattern: '^[ \\t　]{0,4}(?:[【〔〖「『〈（(][ \\t　]{0,2})?(?:序章|楔子|引子|前言|序言|正文(?!完|结)|终章|大结局|后记|后序|尾声|尾章|番外|外传|特别篇|特别章|彩蛋|完结感言|作者的话)(?:[ 　:：·•\\-—_]{0,4}[^\\n]{0,30})?(?:[)）】〕〗』」〉\\]])?[ \\t　]{0,4}$' }
+    // auxiliary: 数量太少，自动择优永远排不上；作为补充规则与主规则一起收集。
+    { id: -27, name: '特殊章节（终章/番外等）', enable: true, auxiliary: true,
+      // 关键词后必须是序号或明确分隔符，避免「番外正文段落。」这类正文被误判。
+      pattern: '^[ \\t　]{0,4}(?:[【〔〖「『〈（(][ \\t　]{0,2})?(?:序章|楔子|引子|前言|序言|正文(?!完|结)|终章|大结局|后记|后序|尾声|尾章|番外|外传|特别篇|特别章|彩蛋|完结感言|作者的话)(?:(?:[ \\t　]*(?:[0-9〇零一二两三四五六七八九十百千壹贰叁肆伍陆柒捌玖拾佰仟]+|(?:其|第)[0-9〇零一二两三四五六七八九十百千壹贰叁肆伍陆柒捌玖拾佰仟]+)(?:[ \\t　.。:：·•\\-—_、,，]{1,4}[^\\n]{0,24})?)|(?:[ \\t　.。:：·•\\-—_、,，(（【〔〖「『〈]{1,4}[^\\n]{0,24}))?(?:[)）】〕〗』」〉\\]])?[ \\t　]{0,4}$' }
   ];
 
   /**
@@ -194,6 +196,16 @@
   }
 
   /**
+   * 补充规则：终章/番外这类只出现一两次的标题，命中数远低于主流编号规则，
+   * 自动择优必然落选。扫描时始终与主规则一起收集，避免书末章节丢失。
+   */
+  function auxiliaryRules(cfg) {
+    return resolveRules(cfg).filter(function (r) {
+      return r.auxiliary && (!r.kind || r.kind === 'title');
+    });
+  }
+
+  /**
    * 按标题规则切分文本。
    * @param {string} text
    * @param {object} cfg 见 resolveRules；另有 manualRule（直接指定一条规则，跳过择优）
@@ -298,6 +310,19 @@
       result = { rule: null, count: all.length, hits: dedupeHits(all) };
     }
     var hits = result.hits || [];
+    // 自动择优只留一条规则；终章/番外等补充规则命中数太少必然落选，单独补采。
+    if ((c.mode === 'auto' || !c.mode) && !c.manualRule && !c.noIndentOnly) {
+      var aux = [];
+      auxiliaryRules(c).forEach(function (r) {
+        collect(s, r).forEach(function (h) { aux.push(h); });
+      });
+      if (aux.length) {
+        hits = dedupeHits(hits.concat(aux).sort(function (a, b) {
+          return a.start - b.start || b.end - a.end;
+        }));
+        result.count = (result.count || 0) + aux.length;
+      }
+    }
     // 独立开关：信任 TXT 排版，顶格无缩进的行视为标题。
     // noIndentOnly 表示用户只开了这一条（主标题识别关闭），此时完全以它为准。
     if (c.noIndentAsTitle) {
@@ -392,6 +417,7 @@
     compile: compile,
     detectRule: detectRule,
     resolveRules: resolveRules,
+    auxiliaryRules: auxiliaryRules,
     split: split,
     collect: collect,
     toc: toc,

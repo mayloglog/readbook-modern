@@ -150,3 +150,18 @@ test('独立规则：信任 TXT 排版，无缩进的行视为标题', () => {
   assert.deepEqual(r.segments.filter((s) => !s.isPreamble).map((s) => s.title),
     ['第一章 铁掌帮', '番外一 日常']);
 });
+
+test('自动择优仍保留稀有的终章/番外标题', () => {
+  const lines = [];
+  for (let i = 1; i <= 30; i++) {
+    lines.push('第' + i + '章 标题' + i);
+    for (let j = 0; j < 12; j++) lines.push('　　这是第' + i + '章的正文段落，内容足够长以便规则择优。');
+  }
+  lines.push('终章.闪耀之城（上）', '　　终章正文段落。', '番外（上）', '　　番外正文段落。');
+  const r = Chapters.split(lines.join('\n'), {
+    enabled: true, mode: 'auto', sets: Chapters.DEFAULT_RULESETS, activeSet: 'legado-default'
+  });
+  const titles = r.segments.filter((s) => !s.isPreamble).map((s) => s.title);
+  assert.ok(titles.includes('终章.闪耀之城（上）'), JSON.stringify(titles.slice(-6)));
+  assert.ok(titles.includes('番外（上）'));
+});

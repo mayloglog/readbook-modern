@@ -116,3 +116,27 @@ test('invalidate 后重新加载会应用新的排版规则', async () => {
   assert.notEqual(d2, d1);
   assert.ok(d2.text.indexOf('\u3000') >= 0);
 });
+
+test('流式目录：自动择优选出的主规则不会淹没终章/番外', async () => {
+  const lines = [];
+  for (let i = 1; i <= 20; i++) {
+    lines.push('第' + i + '章 标题' + i);
+    for (let j = 0; j < 10; j++) lines.push('　　这是第' + i + '章的正文段落，内容足够长以便规则择优。');
+  }
+  lines.push('终章.闪耀之城（上）', '　　终章正文段落。', '番外（上）', '　　番外正文段落。');
+  const f = fakeFile(lines.join('\n'), 'special.txt');
+  const base = { enabled: true, mode: 'auto', sets: Chapters.DEFAULT_RULESETS, activeSet: 'legado-default' };
+  for (const td of [base, Object.assign({}, base, { noIndentAsTitle: true, noIndentOnly: true })]) {
+    const book = await LazyBook.open(f, { encoding: 'utf-8', chunkBytes: 400, titleDetect: td });
+    const titles = book.chapters.map((c) => c.title);
+    assert.ok(titles.includes('终章.闪耀之城（上）'), JSON.stringify(titles.slice(-6)));
+    assert.ok(titles.includes('番外（上）'));
+  }
+});
+
+test('目录指纹覆盖无缩进开关', () => {
+  const cfg = { encoding: 'utf-8', titleDetect: { enabled: true, noIndentAsTitle: false } };
+  const before = LazyBook.configSig(cfg);
+  cfg.titleDetect.noIndentAsTitle = true;
+  assert.notEqual(LazyBook.configSig(cfg), before);
+});
