@@ -693,13 +693,13 @@
   var CHAPTER_TPL = '<?xml version="1.0" encoding="utf-8"?>\n' +
     '<!DOCTYPE html>\n<html xmlns="http://www.w3.org/1999/xhtml">\n<head>\n' +
     '<title>{title}</title>\n<link href="../Styles/main.css" type="text/css" rel="stylesheet"/>\n' +
-    '</head>\n<body>\n<h2 class="head">{title}</h2>\n{content}\n</body>\n</html>\n';
+    '</head>\n<body>\n{content}\n</body>\n</html>\n';
 
   function htmlFromText(text, imageWriter, title) {
     var lines = String(text || '').split(/\r\n|\r|\n/);
-    // 章节标题已由 CHAPTER_TPL 写成 <h2>，正文若仍以同一行开头就去掉，
-    // 否则每个 xhtml 里都会出现「标题两次」。复用 read 侧的同一套规则，
-    // 兼容标题被拆成多行、全半角空格差异等情况。
+    // 章节标题只保留在 <title> 与 NCX/nav 目录里，正文不再写 <h2>。
+    // 若原文本身以标题行开头也一并去掉，避免出现游离的标题段落。
+    // 复用 read 侧的同一套规则，兼容标题被拆成多行、全半角空格差异等情况。
     if (title) lines = stripLeadingTitle(lines, title);
     return lines.map(function (line) {
       var s = line.replace(/^[\s　]+|[\s　]+$/g, '');
@@ -734,7 +734,7 @@
       '\t<rootfiles>\n\t\t<rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/>\n' +
       '\t</rootfiles>\n</container>' });
     entries.push({ name: 'OEBPS/Styles/main.css', data:
-      'body{font-family:serif;line-height:1.75;margin:2em}h2.head{text-align:center;margin:2em 0 1em}' +
+      'body{font-family:serif;line-height:1.75;margin:2em}' +
       'p{text-indent:2em;margin:0 0 .5em}p.rb-illustration{text-align:center;text-indent:0;margin:1em 0}' +
       'p.rb-illustration img{max-width:100%;height:auto}' });
 
