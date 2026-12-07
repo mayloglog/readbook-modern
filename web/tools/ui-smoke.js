@@ -610,6 +610,58 @@ async function main() {
     !!filledMeta && filledMeta.author === '测试作者' && filledMeta.description === '测试简介',
     JSON.stringify(filledMeta));
 
+  // ---- HTML 原生渲染：iframe 保留标签样式，另存 TXT 只留文字，EPUB 不支持 ----
+  const htmlOpened = await evaluate(`(() => {
+    const html = '<!doctype html><html><head><meta charset="utf-8">' +
+      '<style>body{background:rgb(7, 8, 9)} h1{color:rgb(250, 10, 20)}</style></head>' +
+      '<body><h1>网页标题</h1><p>第一段 <b>加粗</b> 文字</p><p>第二段</p></body></html>';
+    const f = new File([html], 'smoke.html', { type: 'text/html' });
+    const dt = new DataTransfer(); dt.items.add(f);
+    const input = document.getElementById('fileInput');
+    input.files = dt.files;
+    input.dispatchEvent(new Event('change', { bubbles: true }));
+    return true;
+  })()`);
+  let htmlState = null;
+  for (let i = 0; i < 60 && !htmlState; i++) {
+    await new Promise((r) => setTimeout(r, 100));
+    htmlState = await evaluate(`(() => {
+      const v = document.getElementById('htmlView');
+      if (!v || v.hidden || !v.srcdoc) return null;
+      const d = v.contentDocument;
+      const h1 = d && d.querySelector('h1');
+      if (!h1) return null;
+      return {
+        h1: h1.textContent,
+        bg: d && getComputedStyle(d.body).backgroundColor,
+        color: d && getComputedStyle(h1).color,
+        paperHidden: document.getElementById('paper').hidden,
+        fmt: document.getElementById('saveFormat').innerHTML
+      };
+    })()`);
+  }
+  check('HTML：iframe 原生渲染并保留网页样式',
+    !!htmlState && htmlState.h1 === '网页标题' &&
+      /rgb\(7, 8, 9\)/.test(htmlState.bg || '') && htmlState.paperHidden === true,
+    JSON.stringify(htmlState));
+
+  const htmlTxt = await evaluate(`(async () => {
+    document.getElementById('btnSaveAs').click();
+    const f = document.getElementById('saveFormat');
+    f.value = 'epub'; f.dispatchEvent(new Event('change', { bubbles: true }));
+    const reverted = f.value;
+    const toastText = document.getElementById('toast').textContent;
+    document.getElementById('btnSaveConfirm').click();
+    await new Promise((r) => setTimeout(r, 250));
+    return { reverted: reverted, plain: window.RBEpub ? window.RBEpub.htmlToText(
+      document.getElementById('htmlView').srcdoc) : '',
+      toast: toastText };
+  })()`);
+  check('HTML：选 EPUB 被拒绝并提示，TXT 另存去掉标签',
+    !!htmlTxt && htmlTxt.reverted === 'txt' && /不支持/.test(htmlTxt.toast || '') &&
+      htmlTxt.plain.indexOf('<b>') < 0 && htmlTxt.plain.indexOf('第一段 加粗 文字') >= 0,
+    JSON.stringify(htmlTxt));
+
   check('页面无 JS 异常', errors.length === 0, errors.slice(0, 3).join(' | '));
 
   try { await cdp(ws, 'Browser.close'); } catch (e) { /* ignore */ }

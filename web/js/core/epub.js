@@ -695,8 +695,13 @@
     '<title>{title}</title>\n<link href="../Styles/main.css" type="text/css" rel="stylesheet"/>\n' +
     '</head>\n<body>\n<h2 class="head">{title}</h2>\n{content}\n</body>\n</html>\n';
 
-  function htmlFromText(text, imageWriter) {
-    return String(text || '').split(/\r\n|\r|\n/).map(function (line) {
+  function htmlFromText(text, imageWriter, title) {
+    var lines = String(text || '').split(/\r\n|\r|\n/);
+    // 章节标题已由 CHAPTER_TPL 写成 <h2>，正文若仍以同一行开头就去掉，
+    // 否则每个 xhtml 里都会出现「标题两次」。复用 read 侧的同一套规则，
+    // 兼容标题被拆成多行、全半角空格差异等情况。
+    if (title) lines = stripLeadingTitle(lines, title);
+    return lines.map(function (line) {
       var s = line.replace(/^[\s　]+|[\s　]+$/g, '');
       if (!s) return '';
       if (/^\uE000[\uE110-\uE119]+\uE001$/.test(s)) {
@@ -755,7 +760,8 @@
     }
     chapters.forEach(function (c, i) {
       var name = 'Text/chapter_' + (i + 1) + '.xhtml';
-      var tpl = CHAPTER_TPL.replace(/\{title\}/g, escapeXml(c.title || ('第 ' + (i + 1) + ' 节')));
+      var chTitleRaw = c.title || ('第 ' + (i + 1) + ' 节');
+      var tpl = CHAPTER_TPL.replace(/\{title\}/g, escapeXml(chTitleRaw));
       var imageWriter = function (marker) {
         var ids = imageIds(marker);
         var id = ids[0];
@@ -770,10 +776,10 @@
         manifest.push('<item id="ch' + i + 'img' + id + '" href="' + imageName + '" media-type="' + escapeXml(imime) + '"/>');
         return '<p class="rb-illustration"><img src="../' + imageName + '" alt="插图"/></p>';
       };
-      entries.push({ name: 'OEBPS/' + name, data: tpl.replace('{content}', htmlFromText(c.text, imageWriter)) });
+      entries.push({ name: 'OEBPS/' + name, data: tpl.replace('{content}', htmlFromText(c.text, imageWriter, chTitleRaw)) });
       manifest.push('<item id="ch' + i + '" href="' + name + '" media-type="application/xhtml+xml"/>');
       spine.push('<itemref idref="ch' + i + '"/>');
-      var chTitle = escapeXml(c.title || ('第 ' + (i + 1) + ' 节'));
+      var chTitle = escapeXml(chTitleRaw);
       navMap.push('<navPoint id="navPoint-' + (i + 1) + '" playOrder="' + (i + 1) + '">' +
         '<navLabel><text>' + chTitle + '</text></navLabel>' +
         '<content src="' + name + '"/></navPoint>');

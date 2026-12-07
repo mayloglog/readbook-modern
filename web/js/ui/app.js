@@ -47,6 +47,7 @@
     epubMeta: null,            // 当前 EPUB 的 title/author/description/cover（内存态）
     epubBook: null,            // 当前 EPUB 的 archive / 图片索引（按需解压）
     epubImages: {},            // 图片 id → {src, bytes, mime}，渲染时生成 blob URL
+    htmlDoc: null,             // HTML 模式：{name, bytes, html, text, encoding}，由 WebKit 直接渲染
     openToken: 0,              // 异步打开大文件时取消旧任务
     find: { open: false, re: null, matches: [], idx: -1, query: '', truncated: false, token: 0, activeChapter: -1 },
     auto: { on: false, raf: 0, acc: 0 },
@@ -58,7 +59,7 @@
 
   var $ = function (id) { return document.getElementById(id); };
   var el = {};
-  ['app', 'topbar', 'reader', 'paper', 'empty', 'btnZh', 'selEncoding', 'selMode', 'selSize', 'selTheme',
+  ['app', 'topbar', 'reader', 'paper', 'htmlView', 'empty', 'btnZh', 'selEncoding', 'selMode', 'selSize', 'selTheme',
     'btnOpen', 'btnSaveAs', 'btnPaste', 'btnShelf', 'btnShelfClose', 'btnToc', 'btnCover',
     'tocRail', 'tocRailTrigger', 'tocRailFilter', 'tocRailList',
     'btnAuto', 'btnMouse',
@@ -199,6 +200,18 @@
    * 小文件继续走原来的整本 Doc.create，行为不变。
    */
   function isLazy() { return !!(S.lazy && S.doc && S.doc.lazy); }
+
+  /* HTML 模式：iframe.srcdoc 直接交给 WebKit 渲染网页自身样式，
+     不经过排版规则链，也不套用阅读器的字体替换。 */
+  function isHtml() { return !!S.htmlDoc; }
+
+  function clearHtmlMode() {
+    if (!S.htmlDoc) return;
+    S.htmlDoc = null;
+    el.htmlView.hidden = true;
+    el.htmlView.srcdoc = '';
+    el.paper.hidden = false;
+  }
 
   /* ------------------------------------------------------- 滚动模式章节流式窗口
    * 相邻章节先排版并接进 DOM，滚到边界时只是「进入下一段」，不再整页替换/瞬移。
@@ -403,7 +416,7 @@
   function openLargeFile(file, opts) {
     var o = opts || {};
     var token = ++S.openToken;
-    S.lazy = null; S.stream = null;
+    S.lazy = null; S.stream = null; clearHtmlMode();
     clearEpubState();
     resetFind();
     toast('大文件优化：正在建立章节索引（只扫描目录，不载入全文）…', 4000);
@@ -451,7 +464,7 @@
 
   /** 从源文本重建：切设置/改排版/即时改字后，手动修正仍在 S.edits 里叠加。 */
   function rebuildFromSource(ratio) {
-    if (!S.doc) return;
+    if (!S.doc || isHtml()) return;
     if (isLazy()) {
       // 改字 / 切排版开关都要重跑规则链，不能复用旧章节缓存
       LazyBook.invalidate(S.lazy.book);
@@ -470,7 +483,7 @@
 
   /** 标题识别配置变了就要重扫目录：规则存在 book 里，缓存的文档不会自己更新。 */
   function applySettingsToDoc() {
-    if (!S.doc) return;
+    if (!S.doc || isHtml()) return;
     if (isLazy()) {
       var book = S.lazy.book;
       // EPUB 目录来自 OPF/NCX，改标题规则不会改变章节划分，只重排当前章即可
@@ -514,6 +527,7 @@
 
   /** 按正文头部判断方向，整本单字转换；再按一次自动反向。 */
   function toggleZh() {
+    if (isHtml()) { toast('HTML 按网页原样渲染，不做简繁转换'); return; }
     if (!S.doc || !ZhConvert) { toast('先打开一本书'); return; }
     var dir = S.zhMode === 's2t' ? 't2s' : S.zhMode === 't2s' ? 's2t'
       : (ZhConvert.detect(S.doc.text) || 's2t');
@@ -548,7 +562,7 @@
 
   function openBytes(bytes, name, encoding) {
     S.openToken++;
-    S.lazy = null; S.stream = null;
+    S.lazy = null; S.stream = null; clearHtmlMode();
     clearEpubState();
     var enc = encoding || S.encoding || 'auto';
     S.fileName = name || '未命名';
@@ -678,7 +692,57 @@
     return hits > 0 ? Math.round(hits * (file.size / bytes)) : 0;
   }
 
+  /**
+   * 打开 HTML：原文交给 WebKit 的 iframe 渲染（srcdoc 是独立文档，
+   * 不继承阅读器的 CSS 变量，因此字体替换与排版规则都不会作用到网页）。
+   * 同时抽一份去标签纯文本存进 doc，供字数统计与「另存为 TXT」使用。
+   */
+  function openHtml(file) {
+    var token = ++S.openToken;
+    var reader = new FileReader();
+    reader.onload = function () {
+      if (token !== S.openToken) return;
+      var bytes = new Uint8Array(reader.result);
+      var det = Enc.detect(bytes);
+      var enc = det.encoding || 'utf-8';
+      var html = Enc.decode(bytes, enc).text;
+      var text = (Epub && Epub.htmlToText) ? Epub.htmlToText(html) : String(html).replace(/<[^>]+>/g, '');
+      S.lazy = null; S.stream = null;
+      clearEpubState();
+      resetFind();
+      S.fileName = file.name || '未命名';
+      S.bookId = 'book:' + S.fileName + ':' + bytes.length;
+      S.edits = [];
+      S.zhMode = 'off';
+      S.encoding = enc;
+      el.selEncoding.value = enc;
+      S.htmlDoc = { name: S.fileName, bytes: bytes, html: html, text: text, encoding: enc };
+      S.doc = Doc.create({ text: text, bytes: bytes, encoding: enc,
+        typography: { enabled: false }, smartSegment: { enabled: false },
+        titleDetect: { enabled: false }, edits: [], zh: 'off' });
+      S.ratio = 0;
+      el.empty.hidden = true;
+      el.paper.hidden = true;
+      el.htmlView.srcdoc = html;
+      el.htmlView.hidden = false;
+      el.htmlView.scrollTop = 0;
+      updateStatus();
+      updateTocButton();
+      var st = Doc.stats(S.doc);
+      store.addBook({
+        id: S.bookId, name: S.fileName, size: bytes.length, chars: st.chars, lines: st.lines,
+        encoding: enc, format: 'html', at: Date.now()
+      });
+      if (bytes.length <= 3 * 1024 * 1024) store.saveBookContent(S.bookId, text);
+      renderShelf();
+      toast('已打开 HTML：' + S.fileName + '（按网页原样渲染，另存 TXT 仅保留文字）');
+    };
+    reader.onerror = function () { toast('读取 HTML 失败'); };
+    reader.readAsArrayBuffer(file);
+  }
+
   function openFile(file) {
+    if (/\.html?$/i.test(file.name || '')) { openHtml(file); return; }
     if (/\.epub$/i.test(file.name || '')) {
       var epubReader = new FileReader();
       epubReader.onload = function () {
@@ -727,7 +791,7 @@
    */
   function openEpub(bytes, file) {
     var token = ++S.openToken;
-    S.lazy = null; S.stream = null;
+    S.lazy = null; S.stream = null; clearHtmlMode();
     clearEpubState();
     resetFind();
     toast('正在解析 EPUB（目录与封面）…', 2500);
@@ -797,7 +861,7 @@
   /** 打开已解析好的文本（剪贴板等）：与 openBytes 共用书架与位置逻辑。 */
   function openParsedText(text, bytes, name, encoding, meta) {
     S.openToken++;
-    S.lazy = null; S.stream = null;
+    S.lazy = null; S.stream = null; clearHtmlMode();
     S.epubMeta = meta ? {
       title: meta.title || name || '', author: meta.author || '',
       description: meta.description || '', cover: meta.cover || null
@@ -971,6 +1035,9 @@
     if (!S.doc) return;
     // 正文一旦可渲染，首页引导层就不能再显示（任何格式都适用）
     el.empty.hidden = true;
+    if (isHtml()) { updateStatus(); return; }
+    el.htmlView.hidden = true;
+    el.paper.hidden = false;
     fillDisplay(displayTarget(), S.doc.text, S.doc, visibleMatches());
     layoutPages();
     if (jump) requestAnimationFrame(function () { scrollToRatio(ratio); updateStatus(); });
@@ -978,6 +1045,7 @@
   }
 
   function renderWithMarks(list) {
+    if (isHtml()) return;
     fillDisplay(displayTarget(), S.doc.text, S.doc, list || visibleMatches());
   }
 
@@ -1108,6 +1176,11 @@
   }
 
   function scrollByPixels(dy, smooth) {
+    if (isHtml()) {
+      var win = el.htmlView.contentWindow;
+      if (win) win.scrollBy(0, dy);
+      return;
+    }
     if (isPaged()) {
       flipPages(dy > 0 ? 1 : -1, smooth);
       return;
@@ -1196,7 +1269,7 @@
       var pm = pageMetrics();
       posText = '第 ' + (currentPage() + 1) + ' / ' + pm.pages + ' 页 · ' + posText;
     }
-    el.stPos.textContent = posText;
+    el.stPos.textContent = isHtml() ? 'HTML 原生渲染 · 滚动条浏览' : posText;
     el.stSpeed.textContent = S.auto.on ? ('自动滚屏 速度 ' + S.settings.autoSpeed) : ('速度 ' + S.settings.autoSpeed);
     el.stReading.textContent = '本次 ' + fmtDuration(S.session.ms);
     el.btnAuto.classList.toggle('on', S.auto.on);
@@ -1397,6 +1470,7 @@
 
   function toggleFind(show) {
     var open = show == null ? el.findbar.hidden : show;
+    if (open && isHtml()) { toast('HTML 模式请用浏览器自身查找（Ctrl+F）'); return; }
     el.findbar.hidden = !open;
     S.find.open = !!open;
     if (open) { el.findInput.focus(); el.findInput.select(); }
@@ -1421,6 +1495,7 @@
   }
 
   function openBook(id) {
+    clearHtmlMode();
     var content = store.bookContent(id);
     var meta = store.library().filter(function (b) { return b.id === id; })[0];
     if (!content) {
@@ -2310,6 +2385,11 @@
    * 保证「打开矫正排版 → 另存」导出的 TXT/EPUB 全书都带排版效果。
    */
   function buildExport(scope, onProgress) {
+    // HTML：正文已经去掉全部标签，只留可读文字；不套用任何排版规则。
+    if (isHtml()) {
+      var stripped = S.htmlDoc.text;
+      return Promise.resolve({ text: stripped, plainText: stripped, chapters: [] });
+    }
     var source = scope === 'source';
     if (!isLazy()) {
       var text = source ? (S.doc.sourceText || S.doc.text) : S.doc.text;
@@ -2380,8 +2460,10 @@
     if (!S.doc) { toast('先打开一本书'); return; }
     var base = (S.fileName || 'readbook').replace(/\.[^.]+$/, '');
     var meta = S.epubMeta || {};
+    var htmlMode = isHtml();
     var html = '<label class="row"><span>格式</span><select id="saveFormat">' +
       '<option value="txt">TXT 纯文本</option><option value="epub">EPUB 电子书</option></select></label>' +
+      (htmlMode ? '<p class="hint">HTML 文档按网页原样渲染，另存 TXT 会去除全部标签，仅保留文字；暂不支持另存为 EPUB。</p>' : '') +
       '<label class="row"><span>文件名</span><input id="saveName" type="text" value="' + escapeHtml(base + '.txt') + '"></label>' +
       '<label class="row"><span>编码</span><select id="saveEnc">' +
       '<option value="utf-8">UTF-8（无 BOM）</option><option value="utf-8-bom">UTF-8（带 BOM）</option>' +
@@ -2438,6 +2520,11 @@
         });
         fmt.addEventListener('change', function () {
           var isEpub = fmt.value === 'epub';
+          if (isEpub && htmlMode) {
+            toast('HTML 文档暂不支持另存为 EPUB');
+            fmt.value = 'txt';
+            isEpub = false;
+          }
           body.querySelector('#saveEpubFields').hidden = !isEpub;
           body.querySelector('#saveEnc').disabled = isEpub;
           body.querySelector('#saveScope').disabled = isEpub;
@@ -2452,6 +2539,7 @@
           btn.disabled = true;
           var name = body.querySelector('#saveName').value.trim() || (base + '.txt');
           var isEpub = fmt.value === 'epub';
+          if (isEpub && htmlMode) { toast('HTML 文档暂不支持另存为 EPUB'); btn.disabled = false; return; }
           var scope = isEpub ? 'current' : body.querySelector('#saveScope').value;
           var progress = body.querySelector('#saveProgress');
           progress.hidden = false;
@@ -2499,6 +2587,7 @@
 
   /* ============================================================ 排版矫正开关 */
   function setTypography(on) {
+    if (isHtml()) { toast('HTML 按网页原样渲染，不使用排版矫正'); return; }
     S.settings.typographyEnabled = !!on;
     store.saveSettings(S.settings);
     el.btnTypo.classList.toggle('on', S.settings.typographyEnabled);
@@ -2635,6 +2724,7 @@
 
     el.selEncoding.addEventListener('change', function () {
       if (!S.doc) { toast('先打开一本书'); return; }
+      if (isHtml()) { toast('HTML 由浏览器按文件编码声明渲染'); el.selEncoding.value = S.htmlDoc.encoding; return; }
       if (isLazy()) {
         var file = S.lazy.book.file;
         var start = lazyGlobalRatio();
@@ -2810,7 +2900,7 @@
       case 'close-file':
         S.openToken++;
         if (S.lazy) LazyBook.close(S.lazy.book);
-        clearEpubState();
+        clearEpubState(); clearHtmlMode();
         S.lazy = null; S.stream = null; S.doc = null; S.bookId = null; S.epubMeta = null;
         el.btnCover.hidden = true; el.paper.textContent = '';
         el.empty.hidden = false; updateStatus(); return true;

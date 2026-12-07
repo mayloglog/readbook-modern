@@ -89,6 +89,8 @@
 
   <main id="reader" class="reader">
     <div id="paper" class="paper"></div>
+    <!-- HTML 文档：交给 WebKit 自己渲染，不套用阅读器的排版规则与字体替换 -->
+    <iframe id="htmlView" class="html-view" title="HTML 文档" sandbox="allow-same-origin" hidden></iframe>
     <div id="empty" class="empty-state">
       <h1>ReadBook <span class="muted">现代版 v1.0.10</span></h1>
       <p>把 <code>.txt</code> / <code>.epub</code> / <code>.html</code> / 任意文本文件拖到这里，或点击「打开文件」。</p>

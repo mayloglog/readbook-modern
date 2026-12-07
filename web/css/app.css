@@ -215,6 +215,19 @@ body {
 }
 .reader:focus { outline: none; }
 
+/* HTML 原生渲染：iframe 自己占满阅读区并独立滚动，完全不继承正文的
+   字体替换 / 排版规则（它是一份独立文档，WebKit 按网页自身样式渲染）。 */
+.html-view {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  background: #fff;
+  display: block;
+}
+.html-view[hidden] { display: none; }
+
 .paper {
   font-style: var(--rb-font-style, normal);
   max-width: 40em;

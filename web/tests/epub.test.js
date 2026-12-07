@@ -53,6 +53,32 @@ test('EPUB 往返：读回标题、作者、章节正文', async () => {
   assert.ok(parsed.text.includes('第一章 开始'));
 });
 
+test('EPUB 写出：正文首行与章节标题相同则只保留一个', async () => {
+  const bytes = Epub.write({
+    title: '去重测试', author: '',
+    chapters: [
+      { title: '第1章 铁掌帮', text: '第1章 铁掌帮\n市区中心地带一条商业街。\n第二段。' },
+      { title: '第2章 风云', text: '第2章　风云\n后文。' }
+    ]
+  });
+  const archive = await Epub.createArchive(bytes);
+  const c1 = await archive.text('OEBPS/Text/chapter_1.xhtml');
+  const c2 = await archive.text('OEBPS/Text/chapter_2.xhtml');
+  assert.ok(c1.includes('<h2 class="head">第1章 铁掌帮</h2>'));
+  assert.ok(!c1.includes('<p>第1章 铁掌帮</p>'));
+  assert.ok(c1.includes('<p>市区中心地带一条商业街。</p>'));
+  assert.ok(!c2.includes('<p>第2章　风云</p>'));
+  assert.ok(c2.includes('<p>后文。</p>'));
+  // 正文里确实存在的同名句子不应被误删（只处理紧邻正文开头的那一行）
+  const c3bytes = Epub.write({
+    title: '保留测试', author: '',
+    chapters: [{ title: '引子', text: '真正的正文。\n引子' }]
+  });
+  const a3 = await Epub.createArchive(c3bytes);
+  const c3 = await a3.text('OEBPS/Text/chapter_1.xhtml');
+  assert.ok(c3.includes('<p>引子</p>'));
+});
+
 test('htmlToText 去除标签、实体解码、按段落换行', () => {
   const html = '<html><head><title>x</title></head><body><h1>标题</h1><p>第一段&nbsp;内容</p><p>第二段 &amp; 更多</p></body></html>';
   const text = Epub.htmlToText(html);
