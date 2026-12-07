@@ -820,7 +820,7 @@
         title: parsed.meta.title || file.name || '', author: parsed.meta.author || '',
         description: parsed.meta.description || '', cover: parsed.meta.cover || null
       };
-      el.btnCover.hidden = !(S.epubMeta.cover);
+      el.btnCover.hidden = !S.epubMeta;
       S.fileName = file.name || '未命名';
       S.bookId = 'book:' + S.fileName + ':' + bytes.length;
       S.edits = [];
@@ -866,7 +866,7 @@
       title: meta.title || name || '', author: meta.author || '',
       description: meta.description || '', cover: meta.cover || null
     } : null;
-    el.btnCover.hidden = !(S.epubMeta && S.epubMeta.cover);
+    el.btnCover.hidden = !S.epubMeta;
     S.fileName = name || '未命名';
     S.bookId = 'book:' + S.fileName + ':' + bytes.length;
     S.edits = [];
@@ -2048,18 +2048,22 @@
     openModal('帮助与快捷键（v' + APP_VERSION + '）', html);
   }
 
-  /** EPUB 封面预览（字节来自 Epub.read 的 meta.cover）。 */
+  /** EPUB 书籍信息：封面（如有）+ 书名 / 作者 / 简介。 */
   function dialogCover() {
-    var c = S.epubMeta && S.epubMeta.cover;
-    if (!c || !c.bytes) { toast('当前书籍没有封面'); return; }
-    var url = URL.createObjectURL(new Blob([c.bytes], { type: c.mime || 'image/jpeg' }));
-    var html = '<div class="cover-view"><img src="' + url + '" alt="' +
-      escapeHtml(S.epubMeta.title || '封面') + '"></div>' +
-      '<p class="hint">' + escapeHtml(S.epubMeta.title || '') +
-      (S.epubMeta.author ? ' · ' + escapeHtml(S.epubMeta.author) : '') + '</p>';
-    openModal('封面', html, '<button class="btn" data-close="1">关闭</button>', function (_body, foot) {
+    var m = S.epubMeta;
+    if (!m) { toast('当前书籍没有书籍信息'); return; }
+    var c = m.cover && m.cover.bytes ? m.cover : null;
+    var url = c ? URL.createObjectURL(new Blob([c.bytes], { type: c.mime || 'image/jpeg' })) : '';
+    var html = (url ? '<div class="cover-view"><img src="' + url + '" alt="' +
+      escapeHtml(m.title || '封面') + '"></div>' : '') +
+      '<h3>' + escapeHtml(m.title || '未命名') + '</h3>' +
+      (m.author ? '<p class="hint">作者：' + escapeHtml(m.author) + '</p>' : '') +
+      (m.description
+        ? '<p class="hint" style="white-space:pre-wrap;line-height:1.6">' + escapeHtml(m.description) + '</p>'
+        : '<p class="hint">暂无简介</p>');
+    openModal('书籍信息', html, '<button class="btn" data-close="1">关闭</button>', function (_body, foot) {
       foot.querySelector('button').addEventListener('click', function () {
-        setTimeout(function () { URL.revokeObjectURL(url); }, 100);
+        if (url) setTimeout(function () { URL.revokeObjectURL(url); }, 100);
       });
     });
   }
@@ -2553,13 +2557,19 @@
               if (isEpub) {
                 if (!Epub) throw new Error('EPUB 模块未加载');
                 var cover = chosenCover || (coverCleared ? null : (meta.cover || null));
+                var epubTitle = name.replace(/\.[^.]+$/, '') || base;
+                var epubAuthor = body.querySelector('#saveAuthor').value.trim();
+                var epubDescription = body.querySelector('#saveDescription').value.trim();
                 var bytes = Epub.write({
-                  title: name.replace(/\.[^.]+$/, '') || base,
-                  author: body.querySelector('#saveAuthor').value.trim(),
-                  description: body.querySelector('#saveDescription').value.trim(),
+                  title: epubTitle,
+                  author: epubAuthor,
+                  description: epubDescription,
                   cover: cover,
                   chapters: result.chapters.length ? result.chapters : [{ title: base, text: result.text }]
                 });
+                // 让刚填的元数据在当前会话里立即可见（书籍信息面板）
+                S.epubMeta = { title: epubTitle, author: epubAuthor, description: epubDescription, cover: cover };
+                el.btnCover.hidden = false;
                 downloadBytes(bytes, /\.epub$/i.test(name) ? name : name + '.epub');
                 closeModal(); toast('已下载 EPUB');
                 return;

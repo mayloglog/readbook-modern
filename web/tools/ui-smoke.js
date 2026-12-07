@@ -610,6 +610,17 @@ async function main() {
     !!filledMeta && filledMeta.author === '测试作者' && filledMeta.description === '测试简介',
     JSON.stringify(filledMeta));
 
+  // 刚填的简介要能在程序的「书籍信息」里直接看到
+  const infoText = await evaluate(`(() => {
+    document.getElementById('btnCover').click();
+    const b = document.getElementById('modalBody');
+    return { title: b.textContent.indexOf('cover-book') >= 0,
+             author: b.textContent.indexOf('测试作者') >= 0,
+             desc: b.textContent.indexOf('测试简介') >= 0 };
+  })()`);
+  check('另存 EPUB：书籍信息面板显示刚填的简介',
+    !!infoText && infoText.title && infoText.author && infoText.desc, JSON.stringify(infoText));
+
   // ---- HTML 原生渲染：iframe 保留标签样式，另存 TXT 只留文字，EPUB 不支持 ----
   const htmlOpened = await evaluate(`(() => {
     const html = '<!doctype html><html><head><meta charset="utf-8">' +
@@ -635,8 +646,7 @@ async function main() {
         h1: h1.textContent,
         bg: d && getComputedStyle(d.body).backgroundColor,
         color: d && getComputedStyle(h1).color,
-        paperHidden: document.getElementById('paper').hidden,
-        fmt: document.getElementById('saveFormat').innerHTML
+        paperHidden: document.getElementById('paper').hidden
       };
     })()`);
   }
