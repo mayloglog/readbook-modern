@@ -64,13 +64,15 @@ test('EPUB 写出：正文首行与章节标题相同则只保留一个', async 
   const archive = await Epub.createArchive(bytes);
   const c1 = await archive.text('OEBPS/Text/chapter_1.xhtml');
   const c2 = await archive.text('OEBPS/Text/chapter_2.xhtml');
-  // 章节标题不再写进正文，只在 <title> 与目录里保留
+  // 标题由 <h2> 显示一次，正文开头的同名行被剥离，不再重复
   assert.ok(c1.includes('<title>第1章 铁掌帮</title>'));
-  assert.ok(!c1.includes('<h2'));
+  assert.equal((c1.match(/<h2 class="head">/g) || []).length, 1);
+  assert.ok(c1.includes('<h2 class="head">第1章 铁掌帮</h2>'));
   assert.ok(!c1.includes('第1章 铁掌帮</p>') &&
-    c1.includes('<p>市区中心地带一条商业街。</p>'), '第一章标题行应被剥离且正文保留');
+    c1.includes('<p>市区中心地带一条商业街。</p>'), '第一章正文不应重复标题');
+  assert.ok(c2.includes('<h2 class="head">第2章 风云</h2>'));
   assert.ok(!c2.includes('<p>第2章　风云</p>') &&
-    c2.includes('<p>后文。</p>'), '第二章标题行应被剥离且正文保留');
+    c2.includes('<p>后文。</p>'), '第二章正文不应重复标题');
   // 正文里确实存在的同名句子不应被误删（只处理紧邻正文开头的那一行）
   const c3bytes = Epub.write({
     title: '保留测试', author: '',
