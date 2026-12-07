@@ -485,13 +485,22 @@
     });
   }
 
+  /** 正文重建后按新文本重算查找命中，避免旧偏移导致「明明有字却搜不到」。 */
+  function refreshFind() {
+    // 查找栏已关闭时不做无谓的逐章搜索，只清掉可能失效的旧命中
+    if (!S.find.query || el.findbar.hidden) { resetFind(); return; }
+    runFind(S.find.query, false);
+  }
+
   /** 从源文本重建：切设置/改排版/即时改字后，手动修正仍在 S.edits 里叠加。 */
   function rebuildFromSource(ratio) {
     if (!S.doc || isHtml()) return;
     if (isLazy()) {
       // 改字 / 切排版开关都要重跑规则链，不能复用旧章节缓存
       LazyBook.invalidate(S.lazy.book);
-      loadLazyChapter(S.lazy.index, ratio == null ? S.ratio : ratio);
+      loadLazyChapter(S.lazy.index, ratio == null ? S.ratio : ratio).then(function () {
+        refreshFind();
+      });
       return;
     }
     // 简繁切换必须从原始字节重做，不能拿已转换的 sourceText 再转一次
@@ -502,6 +511,7 @@
     render(ratio == null ? S.ratio : ratio, true);
     updateTocButton();
     updateStatus();
+    refreshFind();
   }
 
   /** 标题识别配置变了就要重扫目录：规则存在 book 里，缓存的文档不会自己更新。 */
@@ -529,6 +539,7 @@
         var loc = LazyBook.locate(next, global);
         return loadLazyChapter(loc.index, loc.ratio).then(function () {
           updateTocButton();
+          refreshFind();
           toast('目录已按新规则重建（' + next.chapters.length + ' 章）');
         });
       }).catch(function (e) {
@@ -1573,8 +1584,6 @@
       '    <label class="row"><span>水线</span><input id="setRule" type="checkbox"' + (s.lineSpacingRule ? ' checked' : '') + '></label>' +
       '  </div>' +
       '  <div>' +
-      '    <h3>文本处理</h3>' +
-      '    <p class="hint">原「智能去硬回车」已并入下方 legado 智能分段，不再单独开关。</p>' +
       '    <h3>阅读时间</h3>' +
       '    <label class="row"><span>休息提醒(分)</span><input id="setRest" type="number" min="1" max="240" value="' + s.restReminderMin + '"></label>' +
       '    <label class="row"><span>显示状态栏</span><input id="setStatus" type="checkbox"' + (s.showStatus ? ' checked' : '') + '></label>' +

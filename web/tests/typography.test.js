@@ -145,3 +145,21 @@ test('以【开头的正文补段首空格，只有含章节词的才算标题',
   assert.ok(detected[0].startsWith('　　【系统提示】'), JSON.stringify(detected));
   assert.ok(detected[1].startsWith('【番外】'), JSON.stringify(detected));
 });
+
+test('倒计时数字行不当作章节标题，仍补段首空格', () => {
+  const text = [
+    '　“十秒后，音乐的前奏开始，选手可以准备表演。”',
+    '　10、9、8、7、6……',
+    '　导师组这边，荧幕上出现了倒计时。'
+  ].join('\n');
+  const rules = T.defaultRules({ typoIndent: 2 });
+  const fallback = T.apply(text, { rules }).text;
+  assert.ok(fallback.includes('　　10、9、8、7、6……'), JSON.stringify(fallback));
+  assert.ok(!fallback.includes('\n\n10、'), '倒计时行上方不应插入空行');
+  const detected = T.apply(text, {
+    rules, Chapters,
+    titleDetect: { enabled: true, mode: 'auto', sets: Chapters.DEFAULT_RULESETS }
+  }).text;
+  assert.ok(detected.includes('　　10、9、8、7、6……'), JSON.stringify(detected));
+  assert.ok(!detected.includes('\n\n10、'), JSON.stringify(detected));
+});

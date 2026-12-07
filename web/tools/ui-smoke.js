@@ -406,12 +406,13 @@ async function main() {
     const after = rail.classList.contains('open');
     trig.dispatchEvent(new MouseEvent('mouseleave'));
     document.getElementById('modalRoot').hidden = true;
-    return { missing, gone, count: rows.length, kinds, iniOk, before, after };
+    return { missing, gone, count: rows.length, kinds, iniOk, before, after,
+      staleHint: b.textContent.indexOf('智能去硬回车') >= 0 };
   })()`);
   check('设置面板：智能排版矫正统一规则链、左侧章节跳转可用',
     ui.missing.length === 0 && ui.gone.length === 0 && ui.count >= 11 &&
     /段首空格/.test(ui.kinds.join('|')) && /智能分段/.test(ui.kinds.join('|')) &&
-    /标题上方空一行/.test(ui.kinds.join('|')) &&
+    /标题上方空一行/.test(ui.kinds.join('|')) && !ui.staleHint &&
     ui.iniOk && ui.before === false && ui.after === true, JSON.stringify(ui));
 
   // 10. 大文件按需加载：legado 式字节偏移目录 + 当前章渲染

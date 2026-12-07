@@ -92,13 +92,19 @@
 
   function isBlank(line) { return !line || /^[\s\u3000\uE000]*$/.test(line); }
 
+  /** 倒计时/数字序列（如「10、9、8、7、6……」）不是章节标题，仍应补段首空格。 */
+  function isCountdownLike(line) {
+    var s = String(line == null ? '' : line).replace(/^[\s\u3000]+|[\s\u3000]+$/g, '');
+    return /^\d{1,5}\s*[.、,，:：)]\s*\d/.test(s);
+  }
+
   /** 内置章节标题判定（原「章节前缀」自定义项已取消）。 */
   function isChapter(line) {
     var s = String(line || '').replace(/^[\s\u3000]+|[\s\u3000]+$/g, '');
     if (!s) return false;
     if (/^第\s*[0-9零一二三四五六七八九十百千万两]+\s*[章节回部篇卷集折出幕]/.test(s)) return true;
     // 「1.多萝茜」「2、启程」这类网文数字标题，对应 legado 规则 -8
-    if (/^\d{1,5}\s*[.、)）:：]/.test(s)) return true;
+    if (/^\d{1,5}\s*[.、)）:：]/.test(s) && !isCountdownLike(s)) return true;
     if (/^(Chapter|CHAPTER|Part|PART|Section|SECTION)\s+[0-9IVXLC]+/i.test(s)) return true;
     // 括号包裹的行：只有含明确章节词才算标题。否则「【系统】提示文本」
     // 这类正文首行会被误判为标题，段首空格就插不进去。
@@ -231,7 +237,12 @@
         var seg = Chapters.split(base, td);
         if (seg && seg.text) base = seg.text;
         starts = ((seg && seg.segments) || []).filter(function (s) { return !s.isPreamble; })
-          .map(function (s) { return s.start; });
+          .map(function (s) {
+            var at = base.lastIndexOf('\n', s.start - 1) + 1;
+            return { at: s.start, line: base.slice(at, base.indexOf('\n', at) < 0 ? base.length : base.indexOf('\n', at)) };
+          })
+          .filter(function (x) { return !isCountdownLike(x.line); })
+          .map(function (x) { return x.at; });
       } catch (e) { starts = []; }
     }
     if (!starts.length) {
@@ -274,8 +285,9 @@
     if (c.Chapters && c.titleDetect && (c.titleDetect.enabled || c.titleDetect.noIndentAsTitle)) {
       try {
         var pre = c.Chapters.split(out, c.titleDetect);
-        c.noIndentTitles = ((pre && pre.segments) || []).filter(function (s) { return !s.isPreamble; })
-          .map(function (s) { return s.title; });
+        c.noIndentTitles = ((pre && pre.segments) || []).filter(function (s) {
+          return !s.isPreamble && !isCountdownLike(s.title);
+        }).map(function (s) { return s.title; });
       } catch (e) { c.noIndentTitles = []; }
     }
 
