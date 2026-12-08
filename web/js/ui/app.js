@@ -49,6 +49,7 @@
     epubImages: {},            // 图片 id → {src, bytes, mime}，渲染时生成 blob URL
     htmlDoc: null,             // HTML 模式：{name, bytes, html, text, encoding}，由 WebKit 直接渲染
     openToken: 0,              // 异步打开大文件时取消旧任务
+    fileSource: null,          // 当前书对应的原文件路径（书架链接用）
     find: { open: false, re: null, matches: [], idx: -1, query: '', truncated: false, token: 0, activeChapter: -1 },
     auto: { on: false, raf: 0, acc: 0 },
     mouse: { on: false, raf: 0, y: 0, last: 0, acc: 0 },
@@ -436,6 +437,88 @@
     });
   }
 
+  /* ---------------- 书架直链原文件（桌面版） ---------------- */
+  function hasNativeSource() {
+    return !!(Native && Native.isNative() && typeof Native.readFileRange === 'function');
+  }
+
+  function rememberSource(src) { S.fileSource = src || null; }
+
+  /** 打开文件时把原文件路径写进书架条目；浏览器版没有路径则保持原样。 */
+  function bookMeta(meta) {
+    var m = meta || {};
+    var src = S.fileSource;
+    if (src && src.path && src.name === m.name) {
+      m.path = src.path;
+      m.lastModified = src.lastModified || 0;
+    }
+    return m;
+  }
+  function addBook(meta) { return store.addBook(bookMeta(meta)); }
+
+  /** File-like：slice() 直接读原文件字节区间，LazyBook 流式索引不再依赖缓存。 */
+  function nativeFile(meta) {
+    var path = meta.path;
+    var size = Number(meta.size) || 0;
+    var name = meta.name || '未命名';
+    var modified = Number(meta.lastModified) || 0;
+    return {
+      name: name, size: size, lastModified: modified,
+      slice: function (start, end) {
+        var from = Math.max(0, Number(start) || 0);
+        var to = end == null ? size : Math.min(size, Number(end) || 0);
+        var len = Math.max(0, to - from);
+        return {
+          arrayBuffer: function () {
+            return Native.readFileRange(path, from, len).then(function (r) {
+              if (!r || !r.ok) throw new Error((r && r.error) || '读取原文件失败');
+              return r.bytes.buffer;
+            });
+          }
+        };
+      }
+    };
+  }
+
+  /** 小文件 / EPUB / HTML：从原文件读成真正的 File，沿用现有打开流程。 */
+  function readNativeBytes(meta) {
+    var path = meta.path;
+    var size = Number(meta.size) || 0;
+    var chunks = [], offset = 0, step = 8 * 1024 * 1024;
+    function next() {
+      if (offset >= size) {
+        var out = new Uint8Array(size), at = 0;
+        chunks.forEach(function (c) { out.set(c, at); at += c.length; });
+        return Promise.resolve(out);
+      }
+      return Native.readFileRange(path, offset, Math.min(step, size - offset)).then(function (r) {
+        if (!r || !r.ok) throw new Error((r && r.error) || '读取原文件失败');
+        if (!r.bytes.length) throw new Error('原文件为空或已被移动');
+        chunks.push(r.bytes);
+        offset += r.bytes.length;
+        return next();
+      });
+    }
+    return next();
+  }
+
+  function requestOpen() {
+    if (!hasNativeSource()) {
+      rememberSource(null);
+      el.fileInput.click();
+      return;
+    }
+    Native.openFileDialog().then(function (info) {
+      if (!info || !info.ok) return;
+      rememberSource(info);
+      var bigTxt = info.size > LazyBook.THRESHOLD && !/\.(epub|html?)$/i.test(info.name || '');
+      if (bigTxt) { openFile(nativeFile(info)); return; }
+      return readNativeBytes(info).then(function (bytes) {
+        openFile(new File([bytes], info.name || '未命名', { lastModified: info.lastModified || 0 }));
+      });
+    }).catch(function (e) { toast('打开原文件失败：' + (e && e.message || e)); });
+  }
+
   function openLargeFile(file, opts) {
     var o = opts || {};
     var token = ++S.openToken;
@@ -469,7 +552,7 @@
       else loc = { index: 0, ratio: 0 };
       return loadLazyChapter(loc.index, loc.ratio).then(function (doc) {
         if (!doc || token !== S.openToken) return null;
-        store.addBook({
+        addBook({
           id: S.bookId, name: S.fileName, size: file.size, chars: Math.round(file.size / 2),
           lines: book.chapters.length, encoding: book.encoding, format: 'big-txt', at: Date.now()
         });
@@ -611,7 +694,7 @@
     S.ratio = pos ? pos.ratio : 0;
     render(S.ratio, true);
     if (st.chars > 0) {
-      store.addBook({
+      addBook({
         id: S.bookId,
         name: S.fileName,
         size: bytes.length,
@@ -764,7 +847,7 @@
       updateStatus();
       updateTocButton();
       var st = Doc.stats(S.doc);
-      store.addBook({
+      addBook({
         id: S.bookId, name: S.fileName, size: bytes.length, chars: st.chars, lines: st.lines,
         encoding: enc, format: 'html', at: Date.now()
       });
@@ -864,7 +947,7 @@
       S.ratio = 0;
       var saved = store.position(S.bookId);
       var loc = saved ? LazyBook.locate(book, saved.ratio) : { index: 0, ratio: 0 };
-      store.addBook({
+      addBook({
         id: S.bookId, name: S.fileName, size: bytes.length, chars: parsed.text.length,
         lines: parsed.chapters.length, encoding: 'utf-8', format: 'epub', at: Date.now()
       });
@@ -914,7 +997,7 @@
     S.ratio = pos ? pos.ratio : 0;
     render(S.ratio, true);
     if (st.chars > 0) {
-      store.addBook({
+      addBook({
         id: S.bookId, name: S.fileName, size: bytes.length, chars: st.chars, lines: st.lines,
         encoding: S.doc.encoding, format: (meta ? 'epub' : 'txt'), at: Date.now()
       });
@@ -1531,17 +1614,29 @@
 
   function openBook(id) {
     clearHtmlMode();
-    var content = store.bookContent(id);
     var meta = store.library().filter(function (b) { return b.id === id; })[0];
-    if (!content) {
-      toast('这本书记录里没有缓存正文，请重新打开文件');
-      return;
-    }
     S.ratio = (store.position(id) || {}).ratio || 0;
     S.edits = [];
-    S.doc = Doc.create(docOptions({ text: content, encoding: (meta && meta.encoding) || 'utf-8' }));
     S.bookId = id;
     S.fileName = (meta && meta.name) || '未命名';
+    if (meta && meta.path && hasNativeSource()) {
+      rememberSource(meta);
+      var bigTxt = (meta.format === 'big-txt') ||
+        ((Number(meta.size) || 0) > LazyBook.THRESHOLD && !/\.(epub|html?)$/i.test(meta.name || ''));
+      if (bigTxt) { openLargeFile(nativeFile(meta)); return; }
+      readNativeBytes(meta).then(function (bytes) {
+        openFile(new File([bytes], meta.name || '未命名', { lastModified: meta.lastModified || 0 }));
+      }).catch(function (e) {
+        toast('打开原文件失败：' + (e && e.message || e) + '，请重新选择文件');
+      });
+      return;
+    }
+    var content = store.bookContent(id);
+    if (!content) {
+      toast('这本书没有缓存正文，也没有原文件路径；请重新打开文件');
+      return;
+    }
+    S.doc = Doc.create(docOptions({ text: content, encoding: (meta && meta.encoding) || 'utf-8' }));
     el.empty.hidden = true;
     el.selEncoding.value = S.encoding = S.doc.encoding;
     render(S.ratio, true);
@@ -2702,8 +2797,9 @@
       applyAutoHideToolbar();
     });
 
-    el.btnOpen.addEventListener('click', function () { el.fileInput.click(); });
+    el.btnOpen.addEventListener('click', requestOpen);
     el.fileInput.addEventListener('change', function () {
+      rememberSource(null);
       var files = Array.prototype.slice.call(el.fileInput.files || []);
       if (!files.length) return;
       files.slice(0, 20).forEach(function (f, i) {
@@ -2715,7 +2811,7 @@
             var d = Doc.create(docOptions({ bytes: bytes, encoding: S.encoding }));
             var st = Doc.stats(d);
             var id = 'book:' + f.name + ':' + bytes.length;
-            store.addBook({ id: id, name: f.name, size: bytes.length, chars: st.chars, lines: st.lines, encoding: d.encoding, at: Date.now() });
+            addBook({ id: id, name: f.name, size: bytes.length, chars: st.chars, lines: st.lines, encoding: d.encoding, at: Date.now() });
             if (bytes.length <= 3 * 1024 * 1024) store.saveBookContent(id, d.text);
             renderShelf();
           };
@@ -2907,7 +3003,7 @@
       el.app.classList.remove('dragging');
       dz = 0;
       var files = Array.prototype.slice.call((e.dataTransfer && e.dataTransfer.files) || []);
-      if (files.length) openFile(files[0]);
+      if (files.length) { rememberSource(null); openFile(files[0]); }
     });
 
     /* 键盘 */
@@ -2942,7 +3038,7 @@
       case 'speed-up': setSpeed(S.settings.autoSpeed + 1); return true;
       case 'speed-down': setSpeed(S.settings.autoSpeed - 1); return true;
       case 'toggle-filebar': toggleShelf(); return true;
-      case 'open': el.fileInput.click(); return true;
+      case 'open': requestOpen(); return true;
       case 'list-file': toggleShelf(true); return true;
       case 'open-clipboard': el.btnPaste.click(); return true;
       case 'close-file':

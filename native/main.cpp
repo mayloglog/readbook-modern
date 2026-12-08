@@ -295,6 +295,121 @@ bool Base64Decode(const std::string& in, std::string& out) {
   return true;
 }
 
+std::string Base64Encode(const std::string& in) {
+  static const char* alphabet =
+      "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+  std::string out;
+  out.reserve((in.size() + 2) / 3 * 4);
+  for (size_t i = 0; i < in.size(); i += 3) {
+    unsigned v = static_cast<unsigned char>(in[i]) << 16;
+    if (i + 1 < in.size()) v |= static_cast<unsigned char>(in[i + 1]) << 8;
+    if (i + 2 < in.size()) v |= static_cast<unsigned char>(in[i + 2]);
+    out.push_back(alphabet[(v >> 18) & 0x3f]);
+    out.push_back(alphabet[(v >> 12) & 0x3f]);
+    out.push_back(i + 1 < in.size() ? alphabet[(v >> 6) & 0x3f] : '=');
+    out.push_back(i + 2 < in.size() ? alphabet[v & 0x3f] : '=');
+  }
+  return out;
+}
+
+// ---------------------------------------------------------------- 打开原文件（书架链接）
+
+void ReplyOpenFile(ICoreWebView2* webview, const std::string& id, bool ok,
+                   const std::wstring& path, unsigned long long size,
+                   unsigned long long lastModified) {
+  if (!webview) return;
+  std::string json = "{\"__rbNativeResult\":1,\"kind\":\"openFileDialog\",\"ok\":";
+  json += ok ? "true" : "false";
+  json += ",\"id\":\"" + JsonEscape(id) + "\"";
+  json += ",\"path\":\"" + JsonEscape(WideToUtf8(path)) + "\"";
+  std::wstring name = ok ? PathFindFileNameW(path.c_str()) : L"";
+  json += ",\"name\":\"" + JsonEscape(WideToUtf8(name)) + "\"";
+  json += ",\"size\":" + std::to_string(size);
+  json += ",\"lastModified\":" + std::to_string(lastModified) + "}";
+  webview->PostWebMessageAsJson(Utf8ToWide(json).c_str());
+}
+
+void ShowOpenDialog(ICoreWebView2* webview, const std::string& json) {
+  std::string id = JsonString(json, "id");
+  wchar_t file[MAX_PATH] = {0};
+  OPENFILENAMEW ofn = {};
+  ofn.lStructSize = sizeof(ofn);
+  ofn.hwndOwner = g_hwnd;
+  ofn.lpstrFilter =
+      L"文本文件 (*.txt;*.text;*.md;*.log;*.ini;*.csv;*.json)\0*.txt;*.text;*.md;*.log;*.ini;*.csv;*.json\0"
+      L"EPUB 电子书 (*.epub)\0*.epub\0HTML (*.html;*.htm)\0*.html;*.htm\0所有文件 (*.*)\0*.*\0\0";
+  ofn.lpstrFile = file;
+  ofn.nMaxFile = MAX_PATH;
+  ofn.lpstrDefExt = L"txt";
+  ofn.Flags = OFN_EXPLORER | OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_HIDEREADONLY | OFN_NOCHANGEDIR;
+  if (!GetOpenFileNameW(&ofn)) {
+    ReplyOpenFile(webview, id, false, L"", 0, 0);   // 用户取消，不报错
+    return;
+  }
+  std::wstring path(file);
+  unsigned long long size = 0, lastModified = 0;
+  WIN32_FILE_ATTRIBUTE_DATA attr = {};
+  if (GetFileAttributesExW(path.c_str(), GetFileExInfoStandard, &attr)) {
+    ULARGE_INTEGER sz = {};
+    sz.HighPart = attr.nFileSizeHigh;
+    sz.LowPart = attr.nFileSizeLow;
+    size = sz.QuadPart;
+    ULARGE_INTEGER ft = {};
+    ft.HighPart = attr.ftLastWriteTime.dwHighDateTime;
+    ft.LowPart = attr.ftLastWriteTime.dwLowDateTime;
+    unsigned long long ms = ft.QuadPart / 10000ULL;
+    lastModified = ms > 11644473600000ULL ? ms - 11644473600000ULL : 0;
+  }
+  ReplyOpenFile(webview, id, true, path, size, lastModified);
+}
+
+void ReplyFileRange(ICoreWebView2* webview, const std::string& id, bool ok,
+                    const std::string& data, const std::string& error) {
+  if (!webview) return;
+  std::string json = "{\"__rbNativeResult\":1,\"kind\":\"readFileRange\",\"ok\":";
+  json += ok ? "true" : "false";
+  json += ",\"id\":\"" + JsonEscape(id) + "\"";
+  json += ",\"data\":\"" + JsonEscape(data) + "\"";
+  json += ",\"error\":\"" + JsonEscape(error) + "\"}";
+  webview->PostWebMessageAsJson(Utf8ToWide(json).c_str());
+}
+
+/** 从原文件按字节区间读取；大文件按需分段，不把整本塞进消息里。 */
+void ReadFileRange(ICoreWebView2* webview, const std::string& json) {
+  std::string id = JsonString(json, "id");
+  std::wstring path = Utf8ToWide(JsonString(json, "path"));
+  long long offset = static_cast<long long>(JsonNumber(json, "offset", 0));
+  long long length = static_cast<long long>(JsonNumber(json, "length", 0));
+  if (path.empty() || offset < 0 || length <= 0) {
+    ReplyFileRange(webview, id, false, "", "参数无效");
+    return;
+  }
+  if (length > 8 * 1024 * 1024) length = 8 * 1024 * 1024;
+  HANDLE h = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE,
+                         nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+  if (h == INVALID_HANDLE_VALUE) {
+    ReplyFileRange(webview, id, false, "", "无法打开原文件");
+    return;
+  }
+  LARGE_INTEGER pos = {};
+  pos.QuadPart = offset;
+  if (!SetFilePointerEx(h, pos, nullptr, FILE_BEGIN)) {
+    CloseHandle(h);
+    ReplyFileRange(webview, id, false, "", "定位原文件失败");
+    return;
+  }
+  std::string buf(static_cast<size_t>(length), '\0');
+  DWORD read = 0;
+  if (!ReadFile(h, &buf[0], static_cast<DWORD>(length), &read, nullptr)) {
+    CloseHandle(h);
+    ReplyFileRange(webview, id, false, "", "读取原文件失败");
+    return;
+  }
+  CloseHandle(h);
+  buf.resize(read);
+  ReplyFileRange(webview, id, true, Base64Encode(buf), "");
+}
+
 UINT CodePageFor(const std::string& encoding) {
   if (encoding == "gb18030" || encoding == "gbk" || encoding == "gb2312") return 54936;
   if (encoding == "big5") return 950;
@@ -857,6 +972,8 @@ HRESULT InitWebView(HWND hwnd) {
                               std::string kind = JsonString(json, "kind");
                               if (kind == "chooseFont") ShowFontDialog(sender, json);
                               else if (kind == "saveFile") ShowSaveDialog(sender, json);
+                              else if (kind == "openFileDialog") ShowOpenDialog(sender, json);
+                              else if (kind == "readFileRange") ReadFileRange(sender, json);
                               else if (kind == "readConfigIni") {
                                 ReplyConfigIni(sender, JsonString(json, "id"), kind, true,
                                                ReadTextFileUtf8(ConfigIniPath(JsonString(json, "name"))));

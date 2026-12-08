@@ -1,12 +1,14 @@
 /**
  * native.js — 桌面版 WebView2 ↔ 前端的轻量消息桥
  *
- * 目前承载两种原生能力：
+ * 目前承载四种原生能力：
  *   - chooseFont：Windows 原生字体对话框（ChooseFontW）
  *   - saveFile：Windows 另存为对话框（GetSaveFileNameW）+ 按编码写文件
+ *   - openFileDialog：Windows 打开文件对话框，返回原文件路径
+ *   - readFileRange：按字节区间读取原文件，供大文件流式渲染使用
  *
  * 普通浏览器里 isNative() 返回 false，调用方自动回退到网页实现：
- * 字体用内置列表，另存为用 Blob 下载。
+ * 字体用内置列表，另存为/打开用 <input type=file>，正文用 File API。
  */
 (function (root, factory) {
   if (typeof module === 'object' && module.exports) module.exports = factory();
@@ -17,6 +19,13 @@
   var seq = 0;
   var pending = {};
   var hasBridge = false;
+
+  function base64ToBytes(b64) {
+    var bin = atob(String(b64 || ''));
+    var out = new Uint8Array(bin.length);
+    for (var i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+    return out;
+  }
 
   if (typeof window !== 'undefined' && window.chrome && window.chrome.webview) {
     hasBridge = !!window.__RB_HAS_NATIVE__ && typeof window.chrome.webview.postMessage === 'function';
@@ -29,6 +38,18 @@
 
       if (d.kind === 'saveFile') {
         done(d.ok ? { ok: true, path: d.path || '' } : { ok: false, error: d.error || '保存失败' });
+        return;
+      }
+      if (d.kind === 'openFileDialog') {
+        done(d.ok ? {
+          ok: true, path: d.path || '', name: d.name || '',
+          size: Number(d.size) || 0, lastModified: Number(d.lastModified) || 0
+        } : null);
+        return;
+      }
+      if (d.kind === 'readFileRange') {
+        done(d.ok ? { ok: true, bytes: base64ToBytes(d.data) }
+          : { ok: false, error: d.error || '读取原文件失败' });
         return;
       }
       if (d.kind === 'readConfigIni') {
@@ -122,8 +143,22 @@
     }, 10000, function (r) { return !!(r && r.ok); });
   }
 
+  /** 原生「打开」：返回 {ok,path,name,size,lastModified}，取消返回 null。 */
+  function openFileDialog() {
+    return request({ __rbNative: 1, kind: 'openFileDialog' }, 60000, function (r) { return r; });
+  }
+
+  /** 按字节区间读取原文件；普通浏览器返回 null。 */
+  function readFileRange(path, offset, length) {
+    return request({
+      __rbNative: 1, kind: 'readFileRange',
+      path: String(path || ''), offset: Number(offset) || 0, length: Number(length) || 0
+    }, 60000, function (r) { return r || { ok: false, error: '宿主无响应' }; });
+  }
+
   return {
     isNative: isNative, chooseFont: chooseFont, saveFile: saveFile,
+    openFileDialog: openFileDialog, readFileRange: readFileRange,
     readConfigIni: readConfigIni, writeConfigIni: writeConfigIni
   };
 });
