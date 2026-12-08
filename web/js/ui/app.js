@@ -502,6 +502,38 @@
     return next();
   }
 
+  /** 用已记录的原文件路径打开书架条目。 */
+  function openFromSource(meta, id) {
+    rememberSource(meta);
+    var bigTxt = (meta.format === 'big-txt') ||
+      ((Number(meta.size) || 0) > LazyBook.THRESHOLD && !/\.(epub|html?)$/i.test(meta.name || ''));
+    if (bigTxt) { openLargeFile(nativeFile(meta)); return; }
+    readNativeBytes(meta).then(function (bytes) {
+      openFile(new File([bytes], meta.name || '未命名', { lastModified: meta.lastModified || 0 }));
+    }).catch(function (e) {
+      toast('打开原文件失败：' + (e && e.message || e) + '，请重新选择文件');
+    });
+  }
+
+  /** 旧书架条目没有路径时，让用户选一次原文件并建立直链。 */
+  function relinkBook(id, meta) {
+    toast('请选择这本书对应的原文件');
+    Native.openFileDialog().then(function (info) {
+      if (!info || !info.ok) return;
+      var list = store.library();
+      list.forEach(function (b) {
+        if (b.id !== id) return;
+        b.path = info.path;
+        b.name = info.name || b.name;
+        b.size = info.size;
+        b.lastModified = info.lastModified || 0;
+      });
+      store.saveLibrary(list);
+      renderShelf();
+      openBook(id);
+    }).catch(function (e) { toast('选择原文件失败：' + (e && e.message || e)); });
+  }
+
   function requestOpen() {
     if (!hasNativeSource()) {
       rememberSource(null);
@@ -1619,16 +1651,9 @@
     S.edits = [];
     S.bookId = id;
     S.fileName = (meta && meta.name) || '未命名';
-    if (meta && meta.path && hasNativeSource()) {
-      rememberSource(meta);
-      var bigTxt = (meta.format === 'big-txt') ||
-        ((Number(meta.size) || 0) > LazyBook.THRESHOLD && !/\.(epub|html?)$/i.test(meta.name || ''));
-      if (bigTxt) { openLargeFile(nativeFile(meta)); return; }
-      readNativeBytes(meta).then(function (bytes) {
-        openFile(new File([bytes], meta.name || '未命名', { lastModified: meta.lastModified || 0 }));
-      }).catch(function (e) {
-        toast('打开原文件失败：' + (e && e.message || e) + '，请重新选择文件');
-      });
+    if (hasNativeSource()) {
+      if (meta && meta.path) { openFromSource(meta, id); return; }
+      relinkBook(id, meta || {});
       return;
     }
     var content = store.bookContent(id);
