@@ -86,7 +86,7 @@ cd web && npm run serve      # → http://localhost:5173/
 
 ### 桌面版（单文件，双击即用）
 
-直接运行 `dist/ReadBookModern.exe`。
+直接运行发行页面下载的exe。
 
 自己重新打包（改了前端之后）：
 
