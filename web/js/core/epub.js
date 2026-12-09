@@ -713,7 +713,8 @@
 
   /**
    * @param {{title:string, author?:string, description?:string,
-   *          cover?:{data:Uint8Array, mime:string}, chapters:Array<{title,text}>}} book
+   *          cover?:{data:Uint8Array, mime:string}, chapters:Array<{title,text}>,
+   *          fontFamily?:string, textIndent?:number}} book
    * @returns {Uint8Array} epub 字节
    */
   function write(book) {
@@ -726,6 +727,10 @@
     if (!chapters.length) {
       chapters = [{ title: '正文', text: String(b.text || '') }];
     }
+    // 可选：沿用阅读界面的字体与段首缩进（0/1/2 个全角空格 → 0/1/2em）
+    var fontFamily = String(b.fontFamily || '').replace(/[{}<>;]/g, '').trim() || 'serif';
+    var indentNum = Number(b.textIndent);
+    var textIndent = isFinite(indentNum) ? Math.max(0, Math.min(2, indentNum)) : 2;
     var entries = [];
     // ① mimetype 必须第一项且不压缩（EPUB 规范 / legado EpubWriter 一致）
     entries.push({ name: 'mimetype', data: 'application/epub+zip' });
@@ -734,8 +739,8 @@
       '\t<rootfiles>\n\t\t<rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/>\n' +
       '\t</rootfiles>\n</container>' });
     entries.push({ name: 'OEBPS/Styles/main.css', data:
-      'body{font-family:serif;line-height:1.75;margin:2em}h2.head{text-align:center;margin:2em 0 1em}' +
-      'p{text-indent:2em;margin:0 0 .5em}p.rb-illustration{text-align:center;text-indent:0;margin:1em 0}' +
+      'body{font-family:' + fontFamily + ';line-height:1.75;margin:2em}h2.head{text-align:center;margin:2em 0 1em}' +
+      'p{text-indent:' + textIndent + 'em;margin:0 0 .5em}p.rb-illustration{text-align:center;text-indent:0;margin:1em 0}' +
       'p.rb-illustration img{max-width:100%;height:auto}' });
 
     var coverName = '';

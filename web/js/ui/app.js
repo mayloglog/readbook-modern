@@ -2643,6 +2643,8 @@
           escapeHtml(meta.author || '') + '" placeholder="留空则导出为空"></label>' +
         '<label class="row"><span>简介</span><textarea id="saveDescription" rows="3" style="min-height:90px" ' +
           'placeholder="留空则导出为空">' + escapeHtml(meta.description || '') + '</textarea></label>' +
+        '<label class="row"><span>使用目前字体当最推荐字体</span><input id="saveUseFont" type="checkbox"></label>' +
+        '<label class="row"><span>使用目前段首缩进样式</span><input id="saveUseIndent" type="checkbox"></label>' +
       '</div>' +
       (isLazy()
         ? '<p class="hint">大文件优化模式：另存时会逐章重新排版全书（共 ' + S.lazy.book.chapters.length +
@@ -2718,11 +2720,23 @@
                 var epubTitle = name.replace(/\.[^.]+$/, '') || base;
                 var epubAuthor = body.querySelector('#saveAuthor').value.trim();
                 var epubDescription = body.querySelector('#saveDescription').value.trim();
+                var epubFontFamily = '', epubTextIndent;
+                if (body.querySelector('#saveUseFont').checked) {
+                  var tv = Theme.cssVars(currentTheme(), S.settings.sizeIndex, S.settings);
+                  epubFontFamily = S.settings.fontOverride
+                    ? Fonts.cssFamily(S.settings.fontOverride) + ', ' + tv['--rb-font-family']
+                    : tv['--rb-font-family'];
+                }
+                if (body.querySelector('#saveUseIndent').checked) {
+                  epubTextIndent = Math.max(0, Math.min(2, Number(S.settings.typoIndent) || 0));
+                }
                 var bytes = Epub.write({
                   title: epubTitle,
                   author: epubAuthor,
                   description: epubDescription,
                   cover: cover,
+                  fontFamily: epubFontFamily,
+                  textIndent: epubTextIndent,
                   chapters: result.chapters.length ? result.chapters : [{ title: base, text: result.text }]
                 });
                 // 让刚填的元数据在当前会话里立即可见（书籍信息面板）
