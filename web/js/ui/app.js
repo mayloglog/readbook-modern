@@ -28,7 +28,7 @@
   var LazyBook = window.RBLazyBook;
 
   var store = StoreApi.createStore();
-  var APP_VERSION = '1.0.10';
+  var APP_VERSION = '1.0.11';
   var LAZY_CHAPTER_LIMIT = 600;   // 体积不大但章数超过这个值也强制按需加载
 
   var S = {

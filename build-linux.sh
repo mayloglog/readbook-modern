@@ -173,8 +173,8 @@ cp -f "$SDK/x64/WebView2Loader.dll" "$STAGE/web/WebView2Loader.dll"
   cat <<'EOF'
 
 VS_VERSION_INFO VERSIONINFO
- FILEVERSION 1,0,10,0
- PRODUCTVERSION 1,0,10,0
+ FILEVERSION 1,0,11,0
+ PRODUCTVERSION 1,0,11,0
  FILEFLAGSMASK 0x3fL
  FILEOS 0x40004L
  FILETYPE 0x1L
@@ -185,11 +185,11 @@ BEGIN
         BLOCK "080404b0"
         BEGIN
             VALUE "FileDescription", "ReadBook Modern (WebView2 host)"
-            VALUE "FileVersion", "1.0.10.0"
+            VALUE "FileVersion", "1.0.11.0"
             VALUE "InternalName", "ReadBookModern"
             VALUE "OriginalFilename", "ReadBookModern.exe"
             VALUE "ProductName", "ReadBook Modern"
-            VALUE "ProductVersion", "1.0.10.0"
+            VALUE "ProductVersion", "1.0.11.0"
         END
     END
     BLOCK "VarFileInfo"

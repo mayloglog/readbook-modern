@@ -24,7 +24,7 @@ ROOT = HERE.parent
 SRC = ROOT
 STAGE = HERE / ".deb-stage"
 PKG = "readbook-modern"
-VERSION = "1.0.10"
+VERSION = "1.0.11"
 OUT = ROOT / "dist" / f"readbook-modern_{VERSION}_all.deb"
 PORT = 8765
 
